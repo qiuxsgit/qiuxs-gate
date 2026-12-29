@@ -34,6 +34,7 @@ type Route struct {
 type Upstream struct {
 	ID, Code, URL string
 	Op, Drain     int64
+	Reserved      []string `json:",omitempty"`
 }
 
 var codePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -54,6 +55,9 @@ func endpoint(raw string) (string, error) {
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
 		return "", errors.New("无效的上游端口")
+	}
+	if strings.Contains(u.Hostname(), "..") || strings.HasPrefix(u.Hostname(), ".") || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("无效的上游主机或端口")
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if ip := net.ParseIP(host); ip != nil {
@@ -89,12 +93,13 @@ func (r Route) rank() int {
 }
 
 // Validate runs inside the configuration transaction, including disabled rules.
-func Validate(c *Config) error {
+func Validate(c *Config) error { return validateConfig(c, "") }
+func validateConfig(c *Config, edited string) error {
 	codes := map[string]bool{}
 	addresses := map[string]bool{}
 	type owner struct {
-		index int
-		rule  Route
+		index, row int
+		rule       Route
 	}
 	var seen []owner
 	for i := range c.Apps {
@@ -129,11 +134,21 @@ func Validate(c *Config) error {
 				return errors.New("上游主机和端口已被占用")
 			}
 			addresses[addr] = true
+			for _, held := range u.Reserved {
+				if addresses[held] {
+					return errors.New("地址已被摘除中的实例保留")
+				}
+				addresses[held] = true
+			}
 			online = online || u.Drain == 0
 		}
 		for j := range a.Routes {
 			r := &a.Routes[j]
-			r.Domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(r.Domain), "."))
+			r.Domain = strings.ToLower(strings.TrimSpace(r.Domain))
+			if strings.HasPrefix(r.Domain, ".") || strings.Contains(r.Domain, "..") {
+				return fmt.Errorf("第 %d 条路由域名无效", j+1)
+			}
+			r.Domain = strings.TrimSuffix(r.Domain, ".")
 			r.Header = http.CanonicalHeaderKey(strings.TrimSpace(r.Header))
 			if (r.Header == "") != (r.Value == "") || r.Header != "" && !headerPattern.MatchString(r.Header) || r.Domain == "" && r.Path == "" && r.Header == "" || strings.ContainsAny(r.Domain, " /:*?#") || r.Path != "" && !validPath(r.Path) || r.Path == "" && r.Strip || strings.ContainsAny(r.Value, "\r\n,") {
 				return fmt.Errorf("第 %d 条路由条件无效", j+1)
@@ -143,10 +158,14 @@ func Validate(c *Config) error {
 			}
 			for _, o := range seen {
 				if overlap(*r, o.rule) && (o.index != i || r.rank() == o.rule.rank()) {
-					return fmt.Errorf("应用配置存在路由冲突（规则 %d），请检查域名、路径和请求头", j+1)
+					row := j + 1
+					if o.index != i && edited != "" && c.Apps[o.index].ID == edited {
+						row = o.row
+					}
+					return fmt.Errorf("应用配置存在路由冲突（规则 %d），请检查域名、路径和请求头", row)
 				}
 			}
-			seen = append(seen, owner{i, *r})
+			seen = append(seen, owner{i, j + 1, *r})
 			enabled = enabled || r.Enabled
 		}
 		if a.Enabled && (!enabled || !online) {

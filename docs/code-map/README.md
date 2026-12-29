@@ -3,9 +3,9 @@
 | 业务域 | 仓库相对路径 | 入口符号或路由 | 职责 |
 | --- | --- | --- | --- |
 | 进程 | [main.go](../../main.go) | run、management | 双端口、资源嵌入、节点生命周期 |
-| 路由 | [internal/gate/config.go](../../internal/gate/config.go) | Validate、Config.match | 上游去重、冲突检测、前缀和路径白名单 |
+| 路由 | [internal/gate/config.go](../../internal/gate/config.go) | Validate、validateConfig、Config.match | 上游去重、冲突检测、前缀和路径白名单 |
 | 代理 | [internal/gate/proxy.go](../../internal/gate/proxy.go) | Engine.ServeHTTP、attempt.RoundTrip | 轮询、冷却、转发、连接计数 |
-| 配置与调度 | [internal/gate/service.go](../../internal/gate/service.go) | Service.Save、Delete、Schedule | 版本提交、排空与恢复 |
+| 配置与调度 | [internal/gate/service.go](../../internal/gate/service.go) | Service.Save、prepare、Delete、Schedule | 版本提交、排空与恢复 |
 | 节点 | [internal/gate/repository.go](../../internal/gate/repository.go) | Start、Sync、Snapshot、Leave | 启动注册、心跳、统计汇总 |
 | MySQL | [internal/gate/schema.sql](../../internal/gate/schema.sql) | gate_config、gate_nodes、gate_tokens、gate_admin、gate_sessions | 版本化应用配置、节点报告、令牌、管理员与登录会话 |
 | 管理端 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/login、/api/logout、/api/state、/api/apps、/api/nodes/{id}、/api/tokens | 管理员请求和错误处理 |

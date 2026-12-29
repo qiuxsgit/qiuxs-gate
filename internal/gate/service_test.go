@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"github.com/go-sql-driver/mysql"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -116,5 +117,69 @@ func TestCluster(t *testing.T) {
 	}
 	if _, err = a.Schedule(ctx, app.Code, "web1", op, Admin); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDrainReservation(t *testing.T) {
+	a, b := testCluster(t)
+	ctx := t.Context()
+	_, err := a.Save(ctx, fresh(), Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Schedule(ctx, "mall", "web1", 0, Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	x, err := a.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := x.Apps[0]
+	g := Grant{Kind: "mcp", Apps: []string{m.ID}}
+	m.Upstreams[0].URL = "http://other"
+	m, err = a.Save(ctx, m, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.Upstreams = append(m.Upstreams, Upstream{Code: "new", URL: "http://one:80"})
+	if _, err = a.Save(ctx, m, g); err == nil {
+		t.Fatal("drained address became online without explicit restore")
+	}
+}
+
+func TestDomainCanonicalization(t *testing.T) {
+	for _, domain := range []string{"a.example..", "..", ".", "app..example", "app.test:80"} {
+		m := fresh()
+		m.Routes[0].Domain = domain
+		if Validate(&Config{Apps: []App{m}}) == nil {
+			t.Errorf("accepted %q", domain)
+		}
+	}
+}
+
+func TestConflictPointsToEditedRoute(t *testing.T) {
+	a, _ := testCluster(t)
+	ctx := t.Context()
+	first, err := a.Save(ctx, fresh(), Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := fresh()
+	other.Code = "other"
+	other.Upstreams = []Upstream{{Code: "web1", URL: "http://other"}}
+	other.Routes[0].Path = "/other"
+	if _, err = a.Save(ctx, other, Admin); err != nil {
+		t.Fatal(err)
+	}
+	first.Routes = append(first.Routes, Route{Path: "/other/order", Domain: "api.test", Enabled: true})
+	if _, err = a.Save(ctx, first, Admin); err == nil || !strings.Contains(err.Error(), "规则 2") {
+		t.Fatalf("wrong row: %v", err)
 	}
 }

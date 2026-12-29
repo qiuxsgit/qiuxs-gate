@@ -56,7 +56,14 @@ func (s *Service) write(ctx context.Context, change func(*Config, []Node) error)
 		}
 		return err
 	}
-	if err = Validate(&c); err != nil {
+	edited := ""
+	for _, a := range c.Apps {
+		if a.Revision == c.Version {
+			edited = a.ID
+			break
+		}
+	}
+	if err = validateConfig(&c, edited); err != nil {
 		return err
 	}
 	b, err := json.Marshal(c.Apps)
@@ -98,12 +105,27 @@ func prepare(a *App, old App, ns []Node, ver int64, g Grant) error {
 		}
 		u.Op = prior.Op
 		u.Drain = prior.Drain
+		u.Reserved = prior.Reserved
 		if u.URL != prior.URL {
 			if aggregate(ns, prior).State != "OFFLINE" {
 				return errDrain
 			}
 			u.Op = ver
 			u.Drain = ver
+			// A changed address must not bring the drained endpoint back under another ID.
+			oldAddr, _ := endpoint(prior.URL)
+			newAddr, err := endpoint(u.URL)
+			if err != nil {
+				return err
+			}
+			if oldAddr != newAddr {
+				u.Reserved = []string{oldAddr}
+				for _, key := range prior.Reserved {
+					if key != newAddr {
+						u.Reserved = append(u.Reserved, key)
+					}
+				}
+			}
 		}
 	}
 	for _, u := range existing {
@@ -219,6 +241,7 @@ func (s *Service) Schedule(ctx context.Context, code, key string, expected int64
 						return errConflict
 					}
 					u.Drain = 0
+					u.Reserved = nil
 				}
 				op = c.Version
 				u.Op = op
