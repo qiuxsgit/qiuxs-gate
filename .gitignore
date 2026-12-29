@@ -1,0 +1,7 @@
+.superpowers/
+.env
+.env.*
+web/node_modules/
+web/dist/
+/qiuxs-gate
+.DS_Store
