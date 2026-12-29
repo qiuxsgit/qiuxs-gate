@@ -134,3 +134,99 @@ func TestTrafficRedisBatches(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestTrafficPersist(t *testing.T) {
+	a, b := testCluster(t)
+	r := testTrafficRedis(t)
+	ctx, now := t.Context(), time.Now()
+	bucket := trafficBucket{now.Truncate(time.Hour).Unix(), "app"}
+	k := trafficKey{bucket.Hour, bucket.AppID, "rule", "path", "/a"}
+	push := func(key trafficKey, n uint64) {
+		t.Helper()
+		if err := r.push(ctx, trafficBatch{key: {Count: n}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := func(hour int64) bool {
+		t.Helper()
+		ok, err := r.client.SIsMember(ctx, r.pendingKey(hour), bucket.AppID).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	hits := func(hour int64) int {
+		t.Helper()
+		var rows, n int
+		if err := a.store.QueryRowContext(ctx, "SELECT COUNT(*),SUM(hits) FROM gate_traffic_hourly WHERE hour_start=?", hour).Scan(&rows, &n); err != nil || rows != 1 {
+			t.Fatal(rows, n, err)
+		}
+		return n
+	}
+	push(k, 3)
+	old, _, err := r.snapshot(ctx, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.node = "second"
+	push(k, 2)
+	batch, version, err := r.snapshot(ctx, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lost acknowledgement after commit.
+	if err := a.store.saveTraffic(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	for _, s := range []Store{a.store, b.store} {
+		go func() { errs <- r.persist(ctx, s, now) }()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if err := a.store.saveTraffic(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if pending(k.Hour) || hits(k.Hour) != 5 {
+		t.Fatal("重复或延迟提交改变了累计值")
+	}
+
+	lease := r.bucketKey(bucket) + ":lease"
+	if err := r.client.Set(ctx, lease, "holder", 30*time.Second).Err(); err != nil {
+		t.Fatal(err)
+	}
+	push(k, 3)
+	if err := r.finishBucket(ctx, bucket, "expired", version); err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := r.client.Get(ctx, lease).Result(); err != nil || owner != "holder" {
+		t.Fatal(owner, err)
+	}
+	if err := r.finishBucket(ctx, bucket, "holder", version); err != nil {
+		t.Fatal(err)
+	}
+	if !pending(k.Hour) {
+		t.Fatal("新版本被旧任务清除")
+	}
+
+	late := k
+	late.Hour -= 48 * 3600
+	push(late, 7)
+	if _, err := a.store.ExecContext(ctx, `CREATE TRIGGER fail_traffic BEFORE INSERT ON gate_traffic_hourly FOR EACH ROW
+ BEGIN IF NEW.hits=7 THEN SIGNAL SQLSTATE '45000'; END IF; END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = a.store.Exec("DROP TRIGGER IF EXISTS fail_traffic") })
+	if err := r.persist(ctx, a.store, now); err == nil || !pending(late.Hour) || pending(k.Hour) || hits(k.Hour) != 6 {
+		t.Fatal("失败的小时应保留，其余正常落库", err)
+	}
+	if _, err := a.store.ExecContext(ctx, "DROP TRIGGER fail_traffic"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.persist(ctx, b.store, now); err != nil || pending(late.Hour) || hits(late.Hour) != 7 {
+		t.Fatal("未补写", err)
+	}
+}

@@ -2,11 +2,13 @@ package gate
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -105,4 +107,55 @@ func (r *trafficRedis) snapshot(ctx context.Context, b trafficBucket) (trafficBa
 		batch[k] = total
 	}
 	return batch, version, nil
+}
+
+var finishTraffic = redis.NewScript(`
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] ~= '' and redis.call('HGET', KEYS[2], 'version') == ARGV[2] then
+  redis.call('SREM', KEYS[3], ARGV[3])
+end
+return redis.call('DEL', KEYS[1])
+`)
+
+func (r *trafficRedis) finishBucket(ctx context.Context, b trafficBucket, owner, version string) error {
+	key := r.bucketKey(b)
+	return finishTraffic.Run(ctx, r.client, []string{key + ":lease", key, r.pendingKey(b.Hour)}, owner, version, b.AppID).Err()
+}
+
+func (r *trafficRedis) persistBucket(ctx context.Context, store Store, b trafficBucket) error {
+	owner := rand.Text()
+	ok, err := r.client.SetNX(ctx, r.bucketKey(b)+":lease", owner, 30*time.Second).Result()
+	if err != nil || !ok {
+		return err
+	}
+	batch, version, err := r.snapshot(ctx, b)
+	if err == nil {
+		err = store.saveTraffic(ctx, batch)
+	}
+	if err != nil {
+		version = ""
+	} // Release only. A later run must retry this bucket.
+	return errors.Join(err, r.finishBucket(ctx, b, owner, version))
+}
+
+func (r *trafficRedis) persist(ctx context.Context, store Store, now time.Time) error {
+	pipe := r.client.Pipeline()
+	var pending [49]*redis.StringSliceCmd
+	start := now.Truncate(time.Hour).Unix() - 48*3600
+	for i := range pending {
+		pending[i] = pipe.SMembers(ctx, r.pendingKey(start+int64(i)*3600))
+	}
+	_, firstErr := pipe.Exec(ctx)
+	for i, cmd := range pending {
+		for _, app := range cmd.Val() {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			b := trafficBucket{start + int64(i)*3600, app}
+			if err := r.persistBucket(ctx, store, b); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
 }

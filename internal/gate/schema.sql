@@ -28,3 +28,17 @@ CREATE TABLE IF NOT EXISTS gate_sessions (
   digest BINARY(32) PRIMARY KEY,
   expires DATETIME NOT NULL
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS gate_traffic_hourly (
+  hour_start BIGINT NOT NULL,
+  app_id VARBINARY(64) NOT NULL,
+  rule_id VARBINARY(64) NOT NULL,
+  kind VARBINARY(8) NOT NULL,
+  path VARBINARY(1024) NOT NULL,
+  app_code VARCHAR(64) NOT NULL,
+  rule_name VARCHAR(100) NOT NULL,
+  revision BIGINT NOT NULL,
+  hits BIGINT UNSIGNED NOT NULL,
+  written_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (hour_start, app_id, rule_id, kind, path),
+  INDEX (app_id, hour_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
