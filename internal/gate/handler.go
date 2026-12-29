@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/go-sql-driver/mysql"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -42,6 +44,7 @@ func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.admin(s.logout))
+	mux.HandleFunc("GET /api/traffic", s.admin(s.traffic))
 	mux.HandleFunc("GET /api/state", s.admin(func(w http.ResponseWriter, r *http.Request) { v, err := s.Snapshot(r.Context()); respond(w, v, err) }))
 	mux.HandleFunc("POST /api/apps", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		var a App
@@ -140,5 +143,28 @@ func (s *Service) deployment(w http.ResponseWriter, r *http.Request, g Grant) {
 	if req.Drain == 0 {
 		result["drainVersion"] = op
 	}
+	respond(w, result, err)
+}
+
+func (s *Service) traffic(w http.ResponseWriter, r *http.Request) {
+	v, queryErr := url.ParseQuery(r.URL.RawQuery)
+	q := trafficQuery{AppID: v.Get("appId"), RuleID: v.Get("ruleId"), Search: v.Get("search"), Page: 1, Size: 20}
+	from, e1 := strconv.ParseInt(v.Get("from"), 10, 64)
+	to, e2 := strconv.ParseInt(v.Get("to"), 10, 64)
+	q.From, q.To = from, to
+	var pageErr error
+	if v.Has("page") {
+		q.Page, pageErr = strconv.Atoi(v.Get("page"))
+	}
+	if v.Has("size") {
+		q.Size, _ = strconv.Atoi(v.Get("size"))
+	}
+	if queryErr != nil || pageErr != nil || e1 != nil || e2 != nil || from%3600 != 0 || to%3600 != 0 || from >= to ||
+		q.RuleID != "" && q.AppID == "" || q.Search != "" && q.RuleID == "" ||
+		q.Page < 1 || q.Size < 1 || q.Size > 100 || q.Page-1 > math.MaxInt/q.Size {
+		http.Error(w, "统计查询参数错误", http.StatusBadRequest)
+		return
+	}
+	result, err := s.store.traffic(r.Context(), q)
 	respond(w, result, err)
 }

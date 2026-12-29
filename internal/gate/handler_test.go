@@ -247,3 +247,48 @@ func TestBootstrapLength(t *testing.T) {
 		}
 	}
 }
+
+func TestTrafficAuth(t *testing.T) {
+	a, _ := testCluster(t)
+	ctx := t.Context()
+	if err := a.Bootstrap(ctx, "unit-test-password"); err != nil {
+		t.Fatal(err)
+	}
+	h := a.Handler()
+	var cookie *http.Cookie
+	get := func(query, token string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/traffic?"+query, nil)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d", query, w.Code, want)
+		}
+	}
+	const valid = "from=0&to=3600"
+	get(valid, "", 401)
+	for _, kind := range []string{"deploy", "mcp"} {
+		token, err := a.issue(ctx, Token{Name: "test", Grant: Grant{Kind: kind, All: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		get(valid, token.Secret, 401)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"Password":"unit-test-password"}`)))
+	if w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	cookie = w.Result().Cookies()[0]
+	get(valid, "", 200)
+	get(valid+"&appId=a&ruleId=r&search=%25&page=1&size=100", "", 200)
+	for _, q := range []string{"", "to=3600", "from=a&to=3600", "from=1&to=3600", "from=0&to=3599", "from=3600&to=3600", "from=7200&to=3600", valid + "&ruleId=r", valid + "&appId=a&search=a", valid + "&page=0", valid + "&page=x", valid + "&size=-1", valid + "&size=101", valid + "&size=", valid + "&page=9223372036854775807"} {
+		get(q, "", 400)
+	}
+}
