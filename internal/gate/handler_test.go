@@ -139,6 +139,96 @@ func TestManagement(t *testing.T) {
 	invoke("save_application", next, true)
 }
 
+func TestTrafficRuleSave(t *testing.T) {
+	a, b := testCluster(t)
+	ctx := t.Context()
+	save := func(app App) App {
+		t.Helper()
+		saved, err := a.Save(ctx, app, Admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	app := fresh()
+	app.TrafficRules = []TrafficRule{{Name: "用户", Mode: "prefix", Path: "/api/user/", Enabled: true}}
+	saved := save(app)
+	r := saved.TrafficRules[0]
+	if r.ID == "" || r.Path != "/api/user" || app.TrafficRules[0].ID != "" {
+		t.Fatal("expected server-assigned ID and normalized copy", r)
+	}
+	for _, rules := range [][]TrafficRule{
+		{{ID: "forged", Name: "伪造", Mode: "exact", Path: "/"}},
+		{r, {ID: r.ID, Name: "重复", Mode: "exact", Path: "/"}},
+	} {
+		invalid := saved
+		invalid.TrafficRules = rules
+		if _, err := a.Save(ctx, invalid, Admin); err != errConflict {
+			t.Fatal("expected conflict for invalid ID", err)
+		}
+	}
+	saved.TrafficRules[0].Path = "/api/account"
+	moved := save(saved)
+	movedID := moved.TrafficRules[0].ID
+	if movedID == "" || movedID == r.ID {
+		t.Fatal("path change reused ID")
+	}
+	moved.TrafficRules[0].Mode = "exact"
+	changed := save(moved)
+	id := changed.TrafficRules[0].ID
+	if id == "" || id == movedID {
+		t.Fatal("mode change reused ID")
+	}
+
+	token, err := a.issue(ctx, Token{Name: "test", Grant: Grant{Kind: "mcp", Apps: []string{saved.ID}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(a.Handler())
+	defer server.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	sess, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerClient(token.Secret)}, DisableStandaloneSSE: true, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sess.Close() }()
+	saveMCP := func(in App) App {
+		t.Helper()
+		out, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "save_application", Arguments: in})
+		if err != nil || out.IsError {
+			t.Fatal(out, err)
+		}
+		var result App
+		data, err := json.Marshal(out.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	changed.TrafficRules[0].Name = "账户"
+	renamed := saveMCP(changed)
+	if len(renamed.TrafficRules) != 1 || renamed.TrafficRules[0].ID != id || renamed.TrafficRules[0].Name != "账户" {
+		t.Fatal("rename lost rule identity", renamed.TrafficRules)
+	}
+	renamed.TrafficRules = nil
+	omitted := saveMCP(renamed)
+	if err := b.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := b.Engine.config.Apps[0].trafficRule("/api/account"); !ok || r.ID != id || r.Name != "账户" {
+		t.Fatal("second node missing rule", r)
+	}
+	clear := omitted
+	clear.TrafficRules = []TrafficRule{}
+	cleared := saveMCP(clear)
+	if len(omitted.TrafficRules) != 1 || len(cleared.TrafficRules) != 0 {
+		t.Fatal("规则更新语义错误")
+	}
+}
+
 func TestBootstrapLength(t *testing.T) {
 	s, _ := testCluster(t)
 	ctx := t.Context()

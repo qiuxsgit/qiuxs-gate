@@ -59,7 +59,7 @@ func (s *Service) mcpHandler() http.Handler {
 		}
 		return nil, map[string]any{"instances": out}, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "save_application", Description: "提交完整应用配置。更新时先读取并保留 ID、Revision 和实例 ID。全部应用授权可新建，ID 留空，版本为 0。不得覆盖调度状态。"}, func(ctx context.Context, _ *mcp.CallToolRequest, a App) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "save_application", Description: "提交完整应用配置。更新时先读取并保留 ID、Revision 和实例 ID。省略 TrafficRules 保留原监控规则，空数组清空。新规则 ID 留空，已有规则保留 ID，修改路径或匹配方式后由服务端重分配 ID。全部应用授权可新建，ID 留空，版本为 0。不得覆盖调度状态。"}, func(ctx context.Context, _ *mcp.CallToolRequest, a App) (*mcp.CallToolResult, any, error) {
 		result, err := s.Save(ctx, a, ctx.Value(grantKey{}).(Grant))
 		return nil, result, err
 	})

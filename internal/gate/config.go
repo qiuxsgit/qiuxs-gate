@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Config struct {
@@ -24,8 +25,13 @@ type App struct {
 	Allowed            []string
 	Routes             []Route
 	Upstreams          []Upstream
+	TrafficRules       []TrafficRule `json:",omitzero"`
 	Failures, Cooldown int
 	NoRetry            bool
+}
+type TrafficRule struct {
+	ID, Name, Mode, Path string
+	Enabled              bool
 }
 type Route struct {
 	Domain, Path, Header, Value string
@@ -72,6 +78,53 @@ func prefix(p, base string) bool {
 func validPath(s string) bool {
 	return strings.HasPrefix(s, "/") && !strings.ContainsAny(s, "\\%\x00?#") && !strings.Contains(s, "//") && (s == "/" || path.Clean(s) == strings.TrimSuffix(s, "/"))
 }
+
+func (r TrafficRule) matchPath() string {
+	if r.Mode == "prefix" && r.Path != "/" {
+		return strings.TrimSuffix(r.Path, "/")
+	}
+	return r.Path
+}
+
+func (a App) validateTrafficRules() error {
+	names := map[string]bool{"其他": true}
+	seen := map[[2]string]bool{}
+	for i := range a.TrafficRules {
+		r := &a.TrafficRules[i]
+		r.Name = strings.TrimSpace(r.Name)
+		if r.Name == "" || utf8.RuneCountInString(r.Name) > 100 || names[r.Name] {
+			return fmt.Errorf("第 %d 条监控规则名称须为 1 至 100 字符，不能重复或使用“其他”", i+1)
+		}
+		names[r.Name] = true
+		if (r.Mode != "exact" && r.Mode != "prefix") || !validPath(r.Path) {
+			return fmt.Errorf("第 %d 条监控规则匹配方式或路径无效", i+1)
+		}
+		r.Path = r.matchPath()
+		key := [2]string{r.Mode, r.Path}
+		if seen[key] {
+			return fmt.Errorf("第 %d 条监控规则匹配方式和路径重复", i+1)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
+func (a App) trafficRule(path string) (TrafficRule, bool) {
+	var best TrafficRule
+	for _, r := range a.TrafficRules {
+		if !r.Enabled {
+			continue
+		}
+		if r.Mode == "exact" && r.Path == path {
+			return r, true
+		}
+		if r.Mode == "prefix" && len(r.Path) > len(best.Path) && prefix(path, r.Path) {
+			best = r
+		}
+	}
+	return best, best.Enabled
+}
+
 func overlap(a, b Route) bool {
 	if a.Domain != "" && b.Domain != "" && a.Domain != b.Domain {
 		return false
@@ -108,6 +161,9 @@ func validateConfig(c *Config, edited string) error {
 			return errors.New("应用名称不能为空，编码需唯一且仅含字母、数字、短横线或下划线")
 		}
 		codes[a.Code] = true
+		if err := a.validateTrafficRules(); err != nil {
+			return err
+		}
 		if a.Failures < 1 || a.Cooldown < 1 || a.Cooldown > 86400 {
 			return errors.New("故障阈值须为正，冷却时间范围为 1 至 86400 秒")
 		}

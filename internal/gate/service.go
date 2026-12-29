@@ -85,6 +85,30 @@ func (s *Service) write(ctx context.Context, change func(*Config, []Node) error)
 
 // Keep scheduling fields server-owned. Omitting an existing instance is a deletion.
 func prepare(a *App, old App, ns []Node, ver int64, g Grant) error {
+	if a.TrafficRules == nil {
+		a.TrafficRules = old.TrafficRules
+	}
+	a.TrafficRules = slices.Clone(a.TrafficRules)
+	rules := map[string]TrafficRule{}
+	for _, r := range old.TrafficRules {
+		rules[r.ID] = r
+	}
+	for i := range a.TrafficRules {
+		r := &a.TrafficRules[i]
+		if r.ID == "" {
+			r.ID = rand.Text()
+			continue
+		}
+		prior, ok := rules[r.ID]
+		if !ok {
+			return errConflict
+		}
+		delete(rules, r.ID)
+		if r.Mode != prior.Mode || r.matchPath() != prior.Path {
+			r.ID = rand.Text()
+		}
+	}
+
 	existing := map[string]Upstream{}
 	for _, u := range old.Upstreams {
 		existing[u.ID] = u
