@@ -103,7 +103,8 @@ func TestStreams(t *testing.T) {
 	defer s.Close()
 	a := sample(s.URL)
 	a.Routes[0].Domain = ""
-	e := new(Engine)
+	a.TrafficRules = []TrafficRule{{ID: "all", Mode: "prefix", Path: "/", Enabled: true}}
+	e := &Engine{traffic: newTrafficCounter()}
 	e.Apply(Config{Version: 1, Apps: []App{a}})
 	p := httptest.NewServer(e)
 	defer p.Close()
@@ -134,5 +135,61 @@ func TestStreams(t *testing.T) {
 	}
 	if n := e.Report().Counts["1"]; n.WS != 1 || n.SSE != 1 || n.HTTP != 0 {
 		t.Fatal(n)
+	}
+
+	counts := map[string]uint64{}
+	for k, v := range e.traffic.pending(time.Now()) {
+		counts[k.Path] += v.Count
+	}
+	if len(counts) != 2 || counts["/api"] != 1 || counts["/ws"] != 1 {
+		t.Fatal(counts)
+	}
+}
+
+func TestTrafficProxy(t *testing.T) {
+	var failed atomic.Int32
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failed.Add(1); w.WriteHeader(502) }))
+	defer bad.Close()
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))
+	defer ok.Close()
+	a := sample(bad.URL)
+	a.TrafficRules = trafficApp().TrafficRules
+	a.Upstreams = append(a.Upstreams, Upstream{ID: "2", URL: ok.URL})
+	first, second := &Engine{traffic: newTrafficCounter()}, &Engine{traffic: newTrafficCounter()}
+	first.Apply(Config{Version: 1, Apps: []App{a}})
+	a.Upstreams = a.Upstreams[1:]
+	second.Apply(Config{Version: 1, Apps: []App{a}})
+	total := func() uint64 {
+		var n uint64
+		for _, e := range []*Engine{first, second} {
+			for k, v := range e.traffic.pending(time.Now()) {
+				if k.AppID != "a" || k.RuleID != "r" || k.Kind != "path" || k.Path != "/api/list" {
+					t.Fatal(k)
+				}
+				n += v.Count
+			}
+		}
+		return n
+	}
+	if call(first, "GET", "/mall/api/list?q=1") != 200 || failed.Load() != 1 {
+		t.Fatal("internal retry")
+	}
+	internalRetry := total()
+	if call(first, "POST", "/mall/api/list?q=2") != 502 || call(second, "POST", "/mall/api/list?q=2") != 200 {
+		t.Fatal("node retry")
+	}
+	twoNodes := total() - internalRetry
+	drainPort := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(502) })
+	if call(drainPort, "GET", "/mall/api/list") != 502 || call(second, "GET", "/mall/api/list") != 200 {
+		t.Fatal("drain retry")
+	}
+	drain := total() - internalRetry - twoNodes
+	if internalRetry != 1 || twoNodes != 2 || drain != 1 {
+		t.Fatal(internalRetry, twoNodes, drain)
+	}
+	a.Upstreams = nil
+	second.Apply(Config{Version: 2, Apps: []App{a}})
+	if call(first, "GET", "/mall/admin") != 404 || call(second, "GET", "/mall/api/list") != 503 || total() != 4 {
+		t.Fatal("rejected requests")
 	}
 }

@@ -31,10 +31,11 @@ type runtimeState struct {
 // Selection and registration share the same lock as configuration changes.
 // No network I/O is performed under the lock.
 type Engine struct {
-	mu     sync.Mutex
-	config Config
-	states map[string]*runtimeState
-	next   map[string]int
+	traffic *trafficCounter
+	mu      sync.Mutex
+	config  Config
+	states  map[string]*runtimeState
+	next    map[string]int
 }
 
 func (e *Engine) Apply(c Config) {
@@ -196,6 +197,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if code != 0 {
 		http.Error(w, http.StatusText(code), code)
 		return
+	}
+	if e.traffic != nil {
+		e.traffic.record(start, a, p)
 	}
 	defer func() {
 		e.mu.Lock()
