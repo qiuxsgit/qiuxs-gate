@@ -17,6 +17,7 @@ type Counts struct {
 	Cooling       bool
 }
 type Report struct {
+	Traffic *TrafficHealth
 	Version int64
 	Counts  map[string]Counts
 }
@@ -31,6 +32,7 @@ type runtimeState struct {
 // Selection and registration share the same lock as configuration changes.
 // No network I/O is performed under the lock.
 type Engine struct {
+	worker  *trafficWorker
 	traffic *trafficCounter
 	mu      sync.Mutex
 	config  Config
@@ -66,7 +68,7 @@ func (e *Engine) Apply(c Config) {
 func (e *Engine) Report() Report {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	r := Report{Version: e.config.Version, Counts: map[string]Counts{}}
+	r := Report{Traffic: e.worker.health(), Version: e.config.Version, Counts: map[string]Counts{}}
 	for id, s := range e.states {
 		n := s.counts
 		n.Cooling = s.probing || time.Now().Before(s.until)

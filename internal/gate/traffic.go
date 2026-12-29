@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -82,16 +83,21 @@ func (c *trafficCounter) record(at time.Time, a App, path string) {
 
 func (c *trafficCounter) pending(now time.Time) trafficBatch {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	dropped := 0
 	batch := trafficBatch{}
 	for hour, h := range c.hours {
 		if hour < now.Truncate(time.Hour).Unix()-3600 {
+			dropped += len(h.dirty)
 			delete(c.hours, hour)
 			continue
 		}
 		for v := range h.dirty {
 			batch[v.key] = v.trafficValue
 		}
+	}
+	c.mu.Unlock()
+	if dropped > 0 {
+		slog.Warn("访问统计丢弃过期待上报项", "items", dropped)
 	}
 	return batch
 }

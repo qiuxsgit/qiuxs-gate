@@ -72,7 +72,17 @@ upstream qiuxs_gate {
 
 MCP 客户端选择 Streamable HTTP，地址为管理端的 `/mcp`，使用 MCP 令牌。支持 `list_applications`、`get_application`、`query_instances` 和 `save_application`。读取与查询传 `{"code":"mall"}`。更新前先读取完整配置，保留应用 ID、Revision 和现有实例 ID，修改后提交整个对象。全部应用授权可以创建新应用，使用空 ID 和版本 0。配置写入不能直接改动摘除状态。
 
+## 访问统计
+
+默认关闭，只依赖 MySQL。启用时在所有节点设置相同的 `GATE_TRAFFIC_REDIS_URL`（如 `redis://127.0.0.1:6379/0`）和非空的 `GATE_TRAFFIC_PREFIX`（如 `gate:dev`），不同部署使用不同前缀。URL 留空关闭统计。配置无效时统计报错，网关继续转发。
+
+按北京时间整点分组。每节点每小时每应用最多展开 10,000 个路径，单条最多 1,024 字节。超限的新明细归到命中规则的「未展开」，未命中只计「其他」。避免监控路径含敏感信息的接口。
+
+每秒上报 Redis，每分钟落库。节点只保留本小时与上小时，停机最多用 3 秒补发。Redis 数据保留至该小时结束后 48 小时，MySQL 历史不自动清理。进程异常退出、上报积压过期、Redis 数据丢失或数据库故障超过保留期均可能漏计。
+
 ## 开发验证
+
+访问统计集成测试还需通过 `GATE_TEST_REDIS_URL` 指向本地测试 Redis，未配置时跳过。测试以随机前缀隔离数据。模拟落库失败需要测试账号在独立测试库 `gatetest` 上有 `TRIGGER` 权限，生产运行账号无需此权限。
 
 ```sh
 (cd web && npm run typecheck && npm run lint && npm run test && npm run build)

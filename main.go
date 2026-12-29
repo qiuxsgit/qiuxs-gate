@@ -70,6 +70,14 @@ func run(ctx context.Context, managed bool) error {
 	if err = s.Start(ctx); err != nil {
 		return err
 	}
+	s.StartTraffic(cfg.trafficURL, cfg.trafficPrefix)
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if s.StopTraffic(stopCtx) != nil {
+			slog.Warn("访问统计停机补发或关闭失败")
+		}
+	}()
 	proxy := http.Server{Handler: &s.Engine, ReadHeaderTimeout: 10 * time.Second}
 	admin := http.Server{Handler: management(s.Handler()), ReadHeaderTimeout: 10 * time.Second}
 	stopped := make(chan error, 2)

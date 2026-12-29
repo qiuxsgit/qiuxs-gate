@@ -23,8 +23,9 @@ import (
 var version = "dev"
 
 type settings struct {
-	dsn                    *mysql.Config
-	password, proxy, admin string
+	trafficURL, trafficPrefix string
+	dsn                       *mysql.Config
+	password, proxy, admin    string
 }
 
 func loadSettings() (settings, error) {
@@ -42,6 +43,8 @@ func loadSettings() (settings, error) {
 	}
 	dsn.Timeout = 4 * time.Second
 	v := settings{dsn: dsn, password: get("GATE_ADMIN_PASSWORD"), admin: get("GATE_ADMIN_ADDR"), proxy: get("GATE_PROXY_ADDR")}
+	v.trafficURL = get("GATE_TRAFFIC_REDIS_URL")
+	v.trafficPrefix = get("GATE_TRAFFIC_PREFIX")
 	if v.admin == "" {
 		v.admin = "127.0.0.1:9090"
 	}
