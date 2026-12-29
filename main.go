@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,21 +15,14 @@ import (
 	"gitee.com/qiuxsgit/qiuxs-gate/internal/gate"
 )
 
-//go:embed web/dist
-var assets embed.FS
-
 func management(api http.Handler) http.Handler {
-	dir, _ := fs.Sub(assets, "web/dist")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprintln(w, version) })
 	mux.Handle("/api/", api)
 	mux.Handle("/mcp", api)
-	mux.Handle("/", http.FileServerFS(dir))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
-		mux.ServeHTTP(w, r)
-	})
+	return mux
 }
+
 func run(ctx context.Context, managed bool) error {
 	cfg, err := loadSettings()
 	if err != nil {

@@ -7,23 +7,29 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"gitee.com/qiuxsgit/qiuxs-gate/internal/gate"
 )
 
-func TestEmbedded(t *testing.T) {
-	h := management(http.NotFoundHandler())
-	for _, path := range []string{"/", "/api/state", "/mcp"} {
+func TestManagement(t *testing.T) {
+	h := management(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/state", 204},
+		{"/mcp", 204},
+		{"/", 404},
+		{"/apps/demo/routes", 404},
+		{"/assets/missing.js", 404},
+	} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if path == "/" {
-			if w.Code != 200 || !strings.Contains(w.Body.String(), "秋渡") {
-				t.Fatal("admin not embedded")
-			}
-		} else if w.Code != 404 {
-			t.Fatalf("%s %d", path, w.Code)
+		h.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+		if w.Code != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.path, w.Code, tc.want)
 		}
 	}
 }

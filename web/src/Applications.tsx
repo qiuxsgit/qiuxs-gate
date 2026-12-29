@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   api,
   type Application,
@@ -6,7 +7,12 @@ import {
   type Upstream,
   type Route,
 } from "./lib/api";
-const tabs = ["上游实例", "路由配置", "路径白名单", "基本信息"];
+const tabs = [
+  ["upstreams", "上游实例"],
+  ["routes", "路由配置"],
+  ["allowlist", "路径白名单"],
+  ["info", "基本信息"],
+];
 const rule = (): Route => ({
   Domain: "",
   Path: "",
@@ -39,20 +45,26 @@ function blank(): Application {
 }
 type Props = { state: State; refresh: () => Promise<void> };
 export default function Applications({ state, refresh }: Props) {
-  const [selected, setSelected] = useState(""),
-    [query, setQuery] = useState(""),
-    [create, setCreate] = useState(false),
-    [tab, setTab] = useState(0);
+  const { id: selected, tab: section } = useParams();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const tab = Math.max(
+    0,
+    tabs.findIndex(([path]) => path === section),
+  );
+  const [query, setQuery] = useState(""),
+    [create, setCreate] = useState(false);
   const apps = state.Apps || [];
   const shown = apps.filter((a) =>
     (a.Name + " " + a.Code).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const active = shown.find((a) => a.ID === selected) || shown[0];
+  const active = selected ? apps.find((a) => a.ID === selected) : apps[0];
+  const appHref = (id: string) => `/apps/${id}/${tabs[tab][0]}`;
   async function saved(id: string) {
     await refresh();
     setCreate(false);
     setQuery("");
-    setSelected(id);
+    if (location.pathname === pathname) void navigate(appHref(id));
   }
   return (
     <div className="split">
@@ -76,9 +88,9 @@ export default function Applications({ state, refresh }: Props) {
         </header>
         <div className="items">
           {shown.map((a) => (
-            <button
+            <Link
               key={a.ID}
-              onClick={() => setSelected(a.ID)}
+              to={appHref(a.ID)}
               className={active?.ID === a.ID ? "active" : ""}
             >
               <strong>{a.Name}</strong>
@@ -94,7 +106,7 @@ export default function Applications({ state, refresh }: Props) {
                       : "green"
                 }
               />
-            </button>
+            </Link>
           ))}
         </div>
         {!shown.length && <p className="empty">暂无匹配应用</p>}
@@ -107,14 +119,14 @@ export default function Applications({ state, refresh }: Props) {
             <span className="push">{active.Enabled ? "已启用" : "已停用"}</span>
           </header>
           <div className="tabs">
-            {tabs.map((t, i) => (
-              <button
-                key={t}
-                onClick={() => setTab(i)}
+            {tabs.map(([path, label], i) => (
+              <Link
+                key={path}
+                to={`/apps/${active.ID}/${path}`}
                 className={tab === i ? "current" : ""}
               >
-                {t}
-              </button>
+                {label}
+              </Link>
             ))}
           </div>
           <Edit
@@ -129,9 +141,13 @@ export default function Applications({ state, refresh }: Props) {
       ) : (
         <section className="panel empty">
           <p>{apps.length ? "未找到应用" : "还没有应用"}</p>
-          <button className="primary" onClick={() => setCreate(true)}>
-            创建第一个应用
-          </button>
+          {apps.length ? (
+            <Link to="/apps">返回应用管理</Link>
+          ) : (
+            <button className="primary" onClick={() => setCreate(true)}>
+              创建第一个应用
+            </button>
+          )}
         </section>
       )}
       {create && (

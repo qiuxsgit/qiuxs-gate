@@ -1,17 +1,16 @@
 # 秋渡 · Qiuxs Gate
 
-一套独立运行的 Go 应用网关。通过内嵌后台维护应用、路由、路径白名单和上游，多个进程共享 MySQL。支持 HTTP、WebSocket 和 SSE。
+一套独立运行的 Go 应用网关。通过独立部署的 React 管理端维护应用、路由、路径白名单和上游，多个进程共享 MySQL。支持 HTTP、WebSocket 和 SSE。
 
 ## 生产发布
 
-使用 [Jenkins 生产流水线与 AEC 配置说明](docs/production.md)。按 tag 在首台目标机执行本版 SQL，随后逐台摘流、重启并核对版本。
+使用 [Jenkins 生产流水线与 AEC 配置说明](docs/production.md)。前后端分别按 tag 发布。首次切换先部署前端并配置 Nginx，验证管理端后再滚动发布网关。
 
 ## 本地启动
 
 准备 Go 1.25 以上、Node.js 22.12 以上和独立的 MySQL 8 数据库。先建空库并授予网关账号建表、读写权限，程序启动时执行幂等的[初始化 SQL](internal/gate/schema.sql)。不要将数据库密码或令牌写入仓库。
 
 ```sh
-(cd web && npm ci && npm run build)
 go build -o qiuxs-gate .
 # 通过运行环境注入 DB_HOST、DB_USER、DB_PASSWORD、首次登录密码 GATE_ADMIN_PASSWORD
 ./qiuxs-gate
@@ -24,10 +23,16 @@ go build -o qiuxs-gate .
 | DB_NAME | 默认 `qiuxs_gate` |
 | GATE_DSN | 仅在以上五项均为空时兼容旧版 DSN |
 | GATE_ADMIN_PASSWORD | 第一次启动需要 至少 9 个字符且不超过 72 字节的密码，保存摘要后可移除，不会覆盖已有密码 |
-| GATE_ADMIN_ADDR | 默认 `127.0.0.1:9090`，后台、部署 API 和 MCP 共用 |
+| GATE_ADMIN_ADDR | 默认 `127.0.0.1:9090`，管理 API、部署 API、MCP 和健康检查共用 |
 | GATE_PROXY_ADDR | 默认 `127.0.0.1:8080`，只转发应用请求 |
 
-访问 [管理后台](http://127.0.0.1:9090)，登录后点击应用列表的 ＋。添加应用、上游和路由，例如选择路径前缀 `/mall` 并移除前缀，白名单填写 `/api, /ws`，勾选启用后创建。`/mall/api/items` 会到达上游的 `/api/items`，`/mall/admin` 返回 404。白名单留空拒绝全部，填 `/` 开放全部。不同应用不能配置能同时命中同一请求的规则，停用仍占用规则。
+另开终端启动管理端。Vite 将 `/api/` 请求转发到本地 9090 端口。
+
+```sh
+cd web && npm ci && npm run dev
+```
+
+访问 [管理后台](http://localhost:5173/apps)，登录后点击应用列表的 ＋。添加应用、上游和路由，例如选择路径前缀 `/mall` 并移除前缀，白名单填写 `/api, /ws`，勾选启用后创建。`/mall/api/items` 会到达上游的 `/api/items`，`/mall/admin` 返回 404。白名单留空拒绝全部，填 `/` 开放全部。不同应用不能配置能同时命中同一请求的规则，停用仍占用规则。
 
 ## 接入和运行
 
@@ -92,6 +97,6 @@ golangci-lint run
 go test -race -count=1 ./...
 ```
 
-前端开发使用 `cd web && npm run dev`，默认转发管理请求到本机 9090。前端构建后再编译 Go。MySQL 集成测试只使用独立、可清空的本地测试库 `gatetest`，通过 `GATE_TEST_DSN` 传入，未设置会跳过。不要与运行中的网关共用测试库。
+前端构建产物在 `web/dist/`，Go 构建和测试不依赖此目录。MySQL 集成测试只使用独立、可清空的本地测试库 `gatetest`，通过 `GATE_TEST_DSN` 传入，未设置会跳过。不要与运行中的网关共用测试库。
 
 [代码地图](docs/code-map/README.md) · [首版设计](docs/superpowers/specs/2026-12-29-qiuxs-gate-design.md)

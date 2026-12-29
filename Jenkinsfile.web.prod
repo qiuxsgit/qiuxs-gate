@@ -1,0 +1,57 @@
+// Jenkins SCM: Branch Specifier = refs/tags/${RELEASE_TAG}, Fetch tags enabled.
+pipeline {
+  agent any
+  tools { nodejs 'node-v20.19.4' }
+  options {
+    skipDefaultCheckout(true)
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 20, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+  }
+  parameters {
+    string(name: 'RELEASE_TAG', defaultValue: '', trim: true, description: '必填，vX.Y.Z-YYYYMMDD')
+  }
+  environment {
+    DEPLOY_HOST = 'root@ngx1'
+    DEPLOY_PATH = '/web/deploy/qiuxs-gate-console'
+  }
+  stages {
+    stage('校验发布 tag') {
+      steps {
+        deleteDir()
+        checkout scm
+        sh '''#!/usr/bin/env bash
+          set -eu
+          [[ $RELEASE_TAG =~ ^v[0-9]+[.][0-9]+[.][0-9]+-[0-9]{8}$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+        '''
+      }
+    }
+    stage('构建管理端') {
+      steps {
+        dir('web') {
+          sh '''
+            set -eu
+            npm ci --no-audit --no-fund
+            npm run build
+            test -s dist/index.html
+          '''
+        }
+      }
+    }
+    stage('发布管理端') {
+      steps {
+        sh '''
+          set -eu
+          export RSYNC_RSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
+          ssh -o BatchMode=yes -o ConnectTimeout=8 "$DEPLOY_HOST" "mkdir -p '$DEPLOY_PATH'"
+          # 先传带内容指纹的资源，再替换入口。已打开的旧页面仍可读取旧资源。
+          chmod -R u=rwX,go=rX web/dist
+          rsync -rtpz --exclude=/index.html web/dist/ "$DEPLOY_HOST:$DEPLOY_PATH/"
+          rsync -cpz web/dist/index.html "$DEPLOY_HOST:$DEPLOY_PATH/"
+        '''
+      }
+    }
+  }
+}

@@ -36,6 +36,10 @@ svg {
   width: 16px;
   flex: none;
 }
+a {
+  text-decoration: none;
+}
+a,
 button,
 select,
 input,
@@ -53,6 +57,7 @@ button,
 select {
   cursor: pointer;
 }
+a,
 button {
   font-size: 12px;
   white-space: nowrap;
@@ -61,6 +66,7 @@ button {
   align-items: center;
   gap: 8px;
 }
+a:hover,
 button:hover {
   color: var(--teal);
   border-color: var(--teal);
@@ -175,7 +181,7 @@ nav {
   display: grid;
   gap: 3px;
 }
-aside button {
+aside :is(a, button) {
   width: 100%;
   border: 0;
   background: none;
@@ -186,7 +192,7 @@ aside button {
   padding: 0 13px;
   font-size: 13px;
 }
-aside button:hover,
+aside :is(a, button):hover,
 aside .selected {
   background: #25535b;
   color: #f4ffff;
@@ -300,7 +306,7 @@ i {
   overflow: auto;
   max-height: calc(100dvh - 62px);
 }
-.items button {
+.items a {
   width: 100%;
   border: none;
   border-top: 1px solid #e9eff4;
@@ -325,7 +331,7 @@ i {
   margin: 0 0 0 auto;
 }
 .active,
-.items button:hover {
+.items a:hover {
   background: #e6f6f2;
   color: var(--teal);
 }
@@ -342,7 +348,7 @@ i {
   gap: 22px;
   overflow: auto;
 }
-.tabs button {
+.tabs a {
   padding: 0;
   height: 36px;
   font-size: 13px;
@@ -601,7 +607,7 @@ textarea {
   .shell {
     grid-template-columns: 50px minmax(0, 1fr);
   }
-  aside button,
+  aside :is(a, button),
   aside .brand {
     justify-content: center;
     padding: 0;
@@ -639,7 +645,7 @@ textarea {
   .items {
     display: flex;
   }
-  .items button {
+  .items a {
     width: auto;
   }
   .items i {

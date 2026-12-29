@@ -2,7 +2,7 @@
 
 ## 仓库结构与开发入口
 
-`qiuxs-gate` 后端入口为 `main.go`，业务代码在 `internal/gate/`，React 管理端在 `web/`。先运行 `(cd web && npm ci && npm run build)`，配置本地 MySQL 和管理员密码后执行 `go run .`。详见[运行与验证](README.md)。以下约定提炼自微信服务商仓库 `wx-component-pro-workspace`。首次引入模块时，补充实际目录、启动命令和验证步骤。
+`qiuxs-gate` 后端入口为 `main.go`，业务代码在 `internal/gate/`，React 管理端在 `web/`。前后端独立构建。配置本地 MySQL 和管理员密码后执行 `go run .`，另开终端运行 `cd web && npm ci && npm run dev`。详见[运行与验证](README.md)。以下约定提炼自微信服务商仓库 `wx-component-pro-workspace`。首次引入模块时，补充实际目录、启动命令和验证步骤。
 
 动手前运行 `git status --short --branch`。默认沿用当前分支和工作树，新建分支或工作树前须取得用户同意。定位代码时先查 `docs/code-map/README.md`，地图尚未建立或未覆盖时再搜索源码。
 

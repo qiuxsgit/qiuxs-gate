@@ -1,8 +1,17 @@
 # 秋渡生产流水线
 
-[Jenkinsfile.prod](../Jenkinsfile.prod) 只用于生产，按 tag 手动发布。Linux amd64 构建产物内嵌 React 后台，网关进程与 SQL 命令共用一个二进制。AEC 管启动配置，应用、路由、上游和令牌仍在 MySQL 中动态管理。
+前后端使用两个独立的 Jenkins 任务，均按 `RELEASE_TAG` 手动发布。[前端流水线](../Jenkinsfile.web.prod) 只同步管理端静态文件。[网关流水线](../Jenkinsfile.prod) 构建 Linux amd64 二进制，网关进程与 SQL 命令共用。AEC 管启动配置，应用、路由、上游和令牌仍在 MySQL 中动态管理。
 
-## 一次性准备
+## 管理端独立发布
+
+1. 创建 Pipeline from SCM 任务，Script Path 为 `Jenkinsfile.web.prod`，Branch Specifier 为 `refs/tags/${RELEASE_TAG}`，启用 Fetch tags。首次运行前添加字符串参数 `RELEASE_TAG`，格式为 `vX.Y.Z-YYYYMMDD`。构建机使用 Jenkins 工具 `node-v20.19.4`，需具备 Git、Bash、SSH 和 rsync，已核验主机密钥且可免交互登录 `root@ngx1`。目标机也需要 rsync。
+2. 执行前端任务。流水线核对 tag 后在 `web/` 执行 `npm ci` 和 `npm run build`，同步 `web/dist/` 到 `root@ngx1:/web/deploy/qiuxs-gate-console/`。先同步静态资源，再替换 `index.html`。保留旧指纹文件供已打开的页面读取。前端发布不拉取后端配置、不执行 SQL、不重启网关。
+3. **首次切换先保留正在运行的旧网关**。确认静态文件就位后，按[管理域名配置](nginx/gateway_console_huacuinet_cn.inc) 更新 AEC `global-nginx/prod` 的 `servers/gateway_console_huacuinet_cn.inc`，保留原有 TLS、代理头和 `qiuxs_gate_admin` 上游。核对差异、发布、部署、通过 Nginx 校验并 reload。前端流水线本身不改入口配置。
+4. 在 [管理端](https://gateway.console.huacuinet.cn/apps) 登录，直接打开并刷新 `/nodes`、`/tokens/deploy`、`/tokens/mcp` 和已选应用的配置页。确认地址和当前页面一致，`/assets/missing.js` 为 404，`/api/state`、`/mcp` 与 `/healthz` 仍由网关响应。验证后再发布移除内嵌页面的 Go 版本，避免切换期间首页 404。
+
+后续只更新前端时，执行前端任务即可。回退时选用包含前端流水线的兼容旧 tag 重新发布。若要恢复最初的整站反代，先恢复包含内嵌页面的网关版本。
+
+## 网关一次性准备
 
 1. 在 AEC 创建 `service` 应用 `qiuxs-gate`，环境 `prod`。本项目只消费一个名为 `.env` 的文件。首次发布前填写管理员密码，由管理员在 AEC 后台发布。数据库需提前创建，账号需相应 DDL、DML 权限。
 2. 在 Jenkins 创建 Secret text 凭证 `aec-pull-token-qiuxs-gate`，保存专用的 AEC 配置拉取令牌。不要使用 MCP 令牌。构建机需要 `~/.local/bin/aec-config-pull`、Bash、Git、tar、SSH，Jenkins 全局工具名称为 `go-v1.27.0` 和 `node-v20.19.4`。
@@ -52,7 +61,7 @@ proxy_next_upstream_tries 2;
 
 入口也可能重试业务返回的 502，请核对两层重试的总次数。不要随意启用非幂等请求重试。既有长连接无法迁移到另一节点。发布前用实际入口核验摘流期间请求落在其他节点，恢复后再检查新节点参与转发。这里不修改或发布线上 Nginx 配置。
 
-## 发布参数
+## 网关发布参数
 
 | 参数 | 值 |
 | --- | --- |
@@ -63,7 +72,7 @@ proxy_next_upstream_tries 2;
 | DEPLOY_PATH | 各机相同的专用绝对目录，默认 `/web/deploy/qiuxs_gateway` |
 
 1. 清空 Jenkins 专用工作区后重新检出并核对 HEAD 与 tag。由 Jenkins 检查两台机器的架构、部署目录和摘流脚本。使用 `aec-config-pull` 从 `https://aec.qiuxs.cn` 下载一次，锁定本次版本。失败不回退缓存。Jenkins 完成后清理私有临时目录。
-2. 构建前端，再交叉编译 Linux amd64 网关，写入 tag 版本。
+2. 交叉编译 Linux amd64 网关，写入 tag 版本。流水线仍使用 Node.js 解析 AEC 下载结果。
 3. 仅在首台主机独立临时目录执行本次 tag 对应的 SQL。例如首版执行 [v0.0.1.sql](../sqls/release/v0.0.1.sql)。没有对应文件时明确跳过，不补跑其他版本。新空库需先执行首装版本。SQL 失败时不替换任何正式文件，不重启进程，已执行的 DDL 可能生效。
 4. 串行分发。已运行的旧实例先按原配置摘流，发送 SIGTERM 等待存量请求和长连接结束。120 秒超时则停止发布并保持摘流，不强杀。确认旧进程退出后安装本版二进制和权限为 600 的 `.env`，在新代理端口确保摘流后执行 `qiuxs-gate serve`，该模式跳过自动建表。管理端 `GET /healthz` 的版本与 tag 一致后才恢复流量。任一主机失败均中止，不推下一台。
 5. 目标机通过 `scripts/server.sh status` 检查，日志位于 `logs/server.log`。失败时先核实进程、长连接和摘流状态，再重跑或使用兼容的旧 tag 和固定 AEC 版本回退。流水线不回滚数据库。

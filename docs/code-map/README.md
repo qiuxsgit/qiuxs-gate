@@ -2,10 +2,11 @@
 
 | 业务域 | 仓库相对路径 | 入口符号或路由 | 职责 |
 | --- | --- | --- | --- |
-| 进程 | [main.go](../../main.go) | run、management | 双端口、资源嵌入、节点生命周期 |
+| 进程 | [main.go](../../main.go) | run、management | 双端口、管理接口分发、节点生命周期 |
 | 启动配置 | [deployment.go](../../deployment.go) | loadSettings、databaseConfig、openDB、command、probe、executeSQL | ENV_FILE、拆分数据库配置、生产启动、版本检查与 SQL 命令 |
 | 就绪探测 | [main.go](../../main.go) | GET /healthz | 管理端返回运行中的构建版本 |
-| 生产发布 | [Jenkinsfile.prod](../../Jenkinsfile.prod) · [scripts/production.sh](../../scripts/production.sh) | validate、preflight、pull、sql、deploy | 版本校验、AEC 拉取、首台执行 SQL 和串行分发 |
+| 前端发布 | [Jenkinsfile.web.prod](../../Jenkinsfile.web.prod) · [管理端 Nginx 配置](../nginx/gateway_console_huacuinet_cn.inc) | web/dist、try_files | 独立同步管理端，支持直接访问子路径，转发管理接口 |
+| 网关发布 | [Jenkinsfile.prod](../../Jenkinsfile.prod) · [scripts/production.sh](../../scripts/production.sh) | validate、preflight、pull、sql、deploy | 版本校验、AEC 拉取、首台执行 SQL 和串行分发 |
 | 进程控制 | [scripts/server.sh](../../scripts/server.sh) | install、start、stop、restart、status | 502 摘流、启动、健康检查、恢复 |
 | SQL 发布 | [internal/migration/sql.go](../../internal/migration/sql.go) · [sqls/release/v0.0.1.sql](../../sqls/release/v0.0.1.sql) | Parse、Execute | 首装五张 gate 表与后续可重复 SQL 预检执行 |
 | 路由 | [internal/gate/config.go](../../internal/gate/config.go) | Validate、validateConfig、Config.match | 上游去重、冲突检测、前缀和路径白名单 |
@@ -17,9 +18,9 @@
 | 部署 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/apps/{code}/upstreams/{key}、/drain、/online | 实例统计和部署操作 |
 | 鉴权 | [internal/gate/auth.go](../../internal/gate/auth.go) | Bootstrap、admin、issue、authorize | 登录、令牌校验和签发范围（部署令牌可选单个或全部应用） |
 | Agent | [internal/gate/mcp.go](../../internal/gate/mcp.go) | /mcp | list_applications、get_application、query_instances、save_application |
-| 管理页面 | [web/src/App.tsx](../../web/src/App.tsx) | App | 登录、导航、节点页面及状态刷新 |
-| 应用页面 | [web/src/Applications.tsx](../../web/src/Applications.tsx) | Applications、Edit | 创建、路由、白名单、实例和调度 |
-| 令牌页面 | [web/src/Tokens.tsx](../../web/src/Tokens.tsx) | Tokens | 签发、展示、筛选和吊销 |
+| 管理页面 | [web/src/App.tsx](../../web/src/App.tsx) | App、/apps、/nodes | 登录、BrowserRouter 导航、节点页面及状态刷新 |
+| 应用页面 | [web/src/Applications.tsx](../../web/src/Applications.tsx) | Applications、Edit、`/apps/{id}/{tab}` | 创建和调度，页签为 upstreams、routes、allowlist、info |
+| 令牌页面 | [web/src/Tokens.tsx](../../web/src/Tokens.tsx) | Tokens、/tokens/deploy、/tokens/mcp | 签发、展示、筛选和吊销 |
 | 客户端 | [web/src/lib/api.ts](../../web/src/lib/api.ts) | api | 请求与数据类型 |
 
 [启动及验证](../../README.md)

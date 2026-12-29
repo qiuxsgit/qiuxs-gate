@@ -48,11 +48,10 @@ pipeline {
         echo "固定配置 qiuxs-gate/prod ${env.GATE_CONFIG_VERSION}"
       }
     }
-    stage('构建管理端和网关') {
+    stage('构建网关') {
       steps {
         sh '''
           set -eu
-          (cd web && npm ci --no-audit --no-fund && npm run build)
           mkdir -p bin
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
             -ldflags "-s -w -X main.version=$RELEASE_TAG" -o bin/qiuxs-gate .
