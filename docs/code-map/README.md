@@ -1,0 +1,20 @@
+# 秋渡代码地图
+
+| 业务域 | 仓库相对路径 | 入口符号或路由 | 职责 |
+| --- | --- | --- | --- |
+| 进程 | [main.go](../../main.go) | run、management | 双端口、资源嵌入、节点生命周期 |
+| 路由 | [internal/gate/config.go](../../internal/gate/config.go) | Validate、Config.match | 上游去重、冲突检测、前缀和路径白名单 |
+| 代理 | [internal/gate/proxy.go](../../internal/gate/proxy.go) | Engine.ServeHTTP、attempt.RoundTrip | 轮询、冷却、转发、连接计数 |
+| 配置与调度 | [internal/gate/service.go](../../internal/gate/service.go) | Service.Save、Delete、Schedule | 版本提交、排空与恢复 |
+| 节点 | [internal/gate/repository.go](../../internal/gate/repository.go) | Start、Sync、Snapshot、Leave | 启动注册、心跳、统计汇总 |
+| MySQL | [internal/gate/schema.sql](../../internal/gate/schema.sql) | gate_config、gate_nodes、gate_tokens、gate_admin、gate_sessions | 版本化应用配置、节点报告、令牌、管理员与登录会话 |
+| 管理端 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/login、/api/logout、/api/state、/api/apps、/api/nodes/{id}、/api/tokens | 管理员请求和错误处理 |
+| 部署 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/apps/{code}/upstreams/{key}、/drain、/online | 实例统计和部署操作 |
+| 鉴权 | [internal/gate/auth.go](../../internal/gate/auth.go) | Bootstrap、admin、issue、authorize | 登录与令牌校验 |
+| Agent | [internal/gate/mcp.go](../../internal/gate/mcp.go) | /mcp | list_applications、get_application、query_instances、save_application |
+| 管理页面 | [web/src/App.tsx](../../web/src/App.tsx) | App | 登录、导航、节点页面及状态刷新 |
+| 应用页面 | [web/src/Applications.tsx](../../web/src/Applications.tsx) | Applications、Edit | 创建、路由、白名单、实例和调度 |
+| 令牌页面 | [web/src/Tokens.tsx](../../web/src/Tokens.tsx) | Tokens | 签发、展示、筛选和吊销 |
+| 客户端 | [web/src/lib/api.ts](../../web/src/lib/api.ts) | api | 请求与数据类型 |
+
+[启动及验证](../../README.md)

@@ -1,0 +1,78 @@
+# 秋渡 · Qiuxs Gate
+
+一套独立运行的 Go 应用网关。通过内嵌后台维护应用、路由、路径白名单和上游，多个进程共享 MySQL。支持 HTTP、WebSocket 和 SSE。
+
+## 本地启动
+
+准备 Go 1.25 以上、Node.js 22.12 以上和独立的 MySQL 8 数据库。先建空库并授予网关账号建表、读写权限，程序启动时执行幂等的[初始化 SQL](internal/gate/schema.sql)。不要将数据库密码或令牌写入仓库。
+
+```sh
+(cd web && npm ci && npm run build)
+go build -o qiuxs-gate .
+# 通过运行环境注入 GATE_DSN 与首次登录密码 GATE_ADMIN_PASSWORD
+./qiuxs-gate
+```
+
+| 环境变量 | 含义 |
+| --- | --- |
+| GATE_DSN | MySQL DSN，格式为 `user:password@tcp(127.0.0.1:3306)/qiuxs_gate` |
+| GATE_ADMIN_PASSWORD | 第一次启动需要 12–72 字节的密码，保存摘要后可移除，不会覆盖已有密码 |
+| GATE_ADMIN_ADDR | 默认 `127.0.0.1:9090`，后台、部署 API 和 MCP 共用 |
+| GATE_PROXY_ADDR | 默认 `127.0.0.1:8080`，只转发应用请求 |
+
+访问 [管理后台](http://127.0.0.1:9090)，登录后点击应用列表的 ＋。添加应用、上游和路由，例如选择路径前缀 `/mall` 并移除前缀，白名单填写 `/api, /ws`，勾选启用后创建。`/mall/api/items` 会到达上游的 `/api/items`，`/mall/admin` 返回 404。白名单留空拒绝全部，填 `/` 开放全部。不同应用不能配置能同时命中同一请求的规则，停用仍占用规则。
+
+## 接入和运行
+
+生产环境为管理端使用受限网络、独立主机名及 TLS，禁止通过公共代理暴露管理端口。管理端与代理端分开域名可以避免浏览器向业务服务发送管理端 Cookie。上游地址无网段限制，请只给可信管理员和 Agent 赋权。建议用网络策略限制网关能访问的内网服务。文件直传、直读存储服务。
+
+外部 Nginx 负责 TLS。保留原 Host，传递升级头，允许 SSE 响应的 `X-Accel-Buffering: no` 生效。空闲超时按上游心跳配置。
+
+```nginx
+# http 块
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      '';
+}
+upstream qiuxs_gate {
+    server 127.0.0.1:8080;
+}
+# 放入实际绑定域名和证书的 server 块
+# location / {
+#     proxy_pass http://qiuxs_gate;
+#     proxy_http_version 1.1;
+#     proxy_set_header Host $http_host;
+#     proxy_set_header Upgrade $http_upgrade;
+#     proxy_set_header Connection $connection_upgrade;
+#     proxy_next_upstream off;
+#     proxy_read_timeout 5m;
+# }
+```
+
+每个进程使用独立节点 ID，启动后每秒同步。正常停机等待存量请求和长连接结束。异常退出会保留失联记录，只有确认旧进程已经终止后才在后台移除，否则摘除确认可能失真。数据库不可用时已运行节点保留原路由，不要继续部署。
+
+## 滚动部署与 MCP
+
+后台签发的完整令牌只显示一次，通过请求头 `Authorization: Bearer <token>` 传递。吊销后拒绝后续调用。两类令牌不能互换。
+
+部署令牌仅授权单个应用。以管理端的 `/api/apps/mall/upstreams/web1` 为实例路径，每次只处理一个实例。
+
+1. POST 实例路径加 `/drain`，保存响应中的 `drainVersion`。
+2. GET 实例路径，核对本次版本、`allApplied` 和 `statsComplete`。任一节点未确认、数据缺失或超时均应暂停。检查 `counts.HTTP`、`counts.WS` 和 `counts.SSE`，脚本决定何时停机。网关不强制断流。
+3. 直连检查新版本通过后，POST 实例路径加 `/online`，JSON 请求体为 `{"drainVersion":103}`，替换为本次实际版本。确认所有节点已应用返回的 `operationVersion` 再处理下一个实例。
+
+MCP 客户端选择 Streamable HTTP，地址为管理端的 `/mcp`，使用 MCP 令牌。支持 `list_applications`、`get_application`、`query_instances` 和 `save_application`。读取与查询传 `{"code":"mall"}`。更新前先读取完整配置，保留应用 ID、Revision 和现有实例 ID，修改后提交整个对象。全部应用授权可以创建新应用，使用空 ID 和版本 0。配置写入不能直接改动摘除状态。
+
+## 开发验证
+
+```sh
+(cd web && npm run typecheck && npm run lint && npm run test && npm run build)
+gofmt -l .
+go vet ./...
+golangci-lint run
+go test -race -count=1 ./...
+```
+
+前端开发使用 `cd web && npm run dev`，默认转发管理请求到本机 9090。前端构建后再编译 Go。MySQL 集成测试只使用独立、可清空的本地测试库 `gatetest`，通过 `GATE_TEST_DSN` 传入，未设置会跳过。不要与运行中的网关共用测试库。
+
+[代码地图](docs/code-map/README.md) · [首版设计](docs/superpowers/specs/2026-12-29-qiuxs-gate-design.md)
