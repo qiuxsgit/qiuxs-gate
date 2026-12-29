@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"gitee.com/qiuxsgit/qiuxs-gate/internal/gate"
-	"github.com/go-sql-driver/mysql"
 )
 
 //go:embed web/dist
@@ -24,6 +23,7 @@ var assets embed.FS
 func management(api http.Handler) http.Handler {
 	dir, _ := fs.Sub(assets, "web/dist")
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprintln(w, version) })
 	mux.Handle("/api/", api)
 	mux.Handle("/mcp", api)
 	mux.Handle("/", http.FileServerFS(dir))
@@ -32,21 +32,15 @@ func management(api http.Handler) http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 }
-func addr(key, otherwise string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func run(ctx context.Context, managed bool) error {
+	cfg, err := loadSettings()
+	if err != nil {
+		return err
 	}
-	return otherwise
-}
-func run(ctx context.Context) error {
-	dsn, err := mysql.ParseDSN(os.Getenv("GATE_DSN"))
-	if err != nil || dsn.DBName == "" {
-		return errors.New("请设置包含数据库名的 GATE_DSN")
-	}
-	dsn.Timeout = 4 * time.Second
+	dsn := cfg.dsn
 	dsn.ReadTimeout = 8 * time.Second
 	dsn.WriteTimeout = 8 * time.Second
-	db, err := sql.Open("mysql", dsn.FormatDSN())
+	db, err := openDB(dsn)
 	if err != nil {
 		return err
 	}
@@ -54,19 +48,21 @@ func run(ctx context.Context) error {
 	db.SetMaxOpenConns(16)
 	db.SetConnMaxLifetime(3 * time.Minute)
 	store := gate.Store{DB: db}
-	if err = store.Init(ctx); err != nil {
-		return err
+	if !managed {
+		if err = store.Init(ctx); err != nil {
+			return err
+		}
 	}
 	s := gate.NewService(store)
-	if err = s.Bootstrap(ctx, os.Getenv("GATE_ADMIN_PASSWORD")); err != nil {
+	if err = s.Bootstrap(ctx, cfg.password); err != nil {
 		return err
 	}
-	front, err := net.Listen("tcp", addr("GATE_PROXY_ADDR", "127.0.0.1:8080"))
+	front, err := net.Listen("tcp", cfg.proxy)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = front.Close() }()
-	back, err := net.Listen("tcp", addr("GATE_ADMIN_ADDR", "127.0.0.1:9090"))
+	back, err := net.Listen("tcp", cfg.admin)
 	if err != nil {
 		return err
 	}
@@ -79,7 +75,7 @@ func run(ctx context.Context) error {
 	stopped := make(chan error, 2)
 	go func() { stopped <- proxy.Serve(front) }()
 	go func() { stopped <- admin.Serve(back) }()
-	slog.Info("秋渡已启动", "node", s.ID, "proxy", front.Addr(), "admin", back.Addr())
+	slog.Info("秋渡已启动", "version", version, "node", s.ID, "proxy", front.Addr(), "admin", back.Addr())
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	// Keep reporting until the last proxy request (including upgraded sockets) exits.
@@ -122,7 +118,7 @@ func run(ctx context.Context) error {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if err := command(ctx, os.Args[1:]); err != nil {
 		slog.Error("秋渡退出", "error", err)
 		os.Exit(1)
 	}

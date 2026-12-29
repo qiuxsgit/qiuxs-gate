@@ -2,6 +2,10 @@
 
 一套独立运行的 Go 应用网关。通过内嵌后台维护应用、路由、路径白名单和上游，多个进程共享 MySQL。支持 HTTP、WebSocket 和 SSE。
 
+## 生产发布
+
+使用 [Jenkins 生产流水线与 AEC 配置说明](docs/production.md)。按 tag 在首台目标机执行本版 SQL，随后逐台摘流、重启并核对版本。
+
 ## 本地启动
 
 准备 Go 1.25 以上、Node.js 22.12 以上和独立的 MySQL 8 数据库。先建空库并授予网关账号建表、读写权限，程序启动时执行幂等的[初始化 SQL](internal/gate/schema.sql)。不要将数据库密码或令牌写入仓库。
@@ -9,14 +13,17 @@
 ```sh
 (cd web && npm ci && npm run build)
 go build -o qiuxs-gate .
-# 通过运行环境注入 GATE_DSN 与首次登录密码 GATE_ADMIN_PASSWORD
+# 通过运行环境注入 DB_HOST、DB_USER、DB_PASSWORD、首次登录密码 GATE_ADMIN_PASSWORD
 ./qiuxs-gate
 ```
 
 | 环境变量 | 含义 |
 | --- | --- |
-| GATE_DSN | MySQL DSN，格式为 `user:password@tcp(127.0.0.1:3306)/qiuxs_gate` |
-| GATE_ADMIN_PASSWORD | 第一次启动需要 12–72 字节的密码，保存摘要后可移除，不会覆盖已有密码 |
+| DB_HOST / DB_PORT | MySQL 主机和端口，默认端口 3306 |
+| DB_USER / DB_PASSWORD | MySQL 账号和密码 |
+| DB_NAME | 默认 `qiuxs_gate` |
+| GATE_DSN | 仅在以上五项均为空时兼容旧版 DSN |
+| GATE_ADMIN_PASSWORD | 第一次启动需要 至少 9 个字符且不超过 72 字节的密码，保存摘要后可移除，不会覆盖已有密码 |
 | GATE_ADMIN_ADDR | 默认 `127.0.0.1:9090`，后台、部署 API 和 MCP 共用 |
 | GATE_PROXY_ADDR | 默认 `127.0.0.1:8080`，只转发应用请求 |
 
@@ -26,7 +33,7 @@ go build -o qiuxs-gate .
 
 生产环境为管理端使用受限网络、独立主机名及 TLS，禁止通过公共代理暴露管理端口。管理端与代理端分开域名可以避免浏览器向业务服务发送管理端 Cookie。上游地址无网段限制，请只给可信管理员和 Agent 赋权。建议用网络策略限制网关能访问的内网服务。文件直传、直读存储服务。
 
-外部 Nginx 负责 TLS。保留原 Host，传递升级头，允许 SSE 响应的 `X-Accel-Buffering: no` 生效。空闲超时按上游心跳配置。
+外部 Nginx 负责 TLS。下例适用于普通直连部署，使用生产流水线的 502 摘流时按[生产入口配置](docs/production.md#入口流量)开启入口重试。保留原 Host，传递升级头，允许 SSE 响应的 `X-Accel-Buffering: no` 生效。空闲超时按上游心跳配置。
 
 ```nginx
 # http 块

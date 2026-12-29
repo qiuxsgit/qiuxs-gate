@@ -1,0 +1,81 @@
+// Jenkins SCM: Branch Specifier = refs/tags/${RELEASE_TAG}, Fetch tags enabled.
+pipeline {
+  agent any
+  tools {
+    go 'go-v1.27.0'
+    nodejs 'node-v20.19.4'
+  }
+  options {
+    skipDefaultCheckout(true)
+    timestamps()
+    disableConcurrentBuilds()
+    timeout(time: 40, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+  }
+  parameters {
+    string(name: 'RELEASE_TAG', defaultValue: '', trim: true, description: '必填，vX.Y.Z-YYYYMMDD')
+    string(name: 'DEPLOY_HOST', defaultValue: 'root@gatewayweb1,root@gatewayweb2', trim: true, description: 'SSH 主机，英文逗号分隔，第一台执行版本 SQL')
+    string(name: 'DEPLOY_PATH', defaultValue: '/web/deploy/qiuxs_gateway', trim: true, description: '目标机专用绝对目录')
+    booleanParam(name: 'PREFLIGHT_ONLY', defaultValue: false, description: '只检查目标机、下载配置并构建，不执行 SQL、摘流或安装')
+    string(name: 'AEC_VERSION', defaultValue: 'latest', trim: true, description: 'latest 或指定配置版本 vN')
+  }
+  environment {
+    AEC_URL = 'https://aec.qiuxs.cn'
+    AEC_APP = 'qiuxs-gate'
+    AEC_ENV = 'prod'
+  }
+  stages {
+    stage('校验发布 tag') {
+      steps {
+        deleteDir()
+        checkout scm
+        sh 'bash scripts/production.sh validate'
+        script {
+          env.GATE_STAGE = sh(script: 'mktemp -d "$WORKSPACE@tmp/qiuxs-gate.XXXXXXXX"', returnStdout: true).trim()
+        }
+      }
+    }
+    stage('检查部署目标') {
+      steps { sh 'bash scripts/production.sh preflight' }
+    }
+    stage('下载 AEC 配置') {
+      steps {
+        withCredentials([string(credentialsId: 'aec-pull-token-qiuxs-gate', variable: 'AEC_TOKEN')]) {
+          script {
+            env.GATE_CONFIG_VERSION = sh(script: 'set +x; bash scripts/production.sh pull', returnStdout: true).trim()
+          }
+        }
+        echo "固定配置 qiuxs-gate/prod ${env.GATE_CONFIG_VERSION}"
+      }
+    }
+    stage('构建管理端和网关') {
+      steps {
+        sh '''
+          set -eu
+          (cd web && npm ci --no-audit --no-fund && npm run build)
+          mkdir -p bin
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=$RELEASE_TAG" -o bin/qiuxs-gate .
+        '''
+      }
+    }
+    stage('首台执行 SQL') {
+      when { expression { !params.PREFLIGHT_ONLY } }
+      steps { sh 'bash scripts/production.sh sql' }
+    }
+    stage('逐台发布和验证版本') {
+      when { expression { !params.PREFLIGHT_ONLY } }
+      steps { sh 'bash scripts/production.sh deploy' }
+    }
+  }
+  post {
+    always {
+      sh '''
+        set -eu
+        case "${GATE_STAGE:-}" in
+          "$WORKSPACE@tmp"/qiuxs-gate.????????) rm -rf -- "$GATE_STAGE" ;;
+        esac
+      '''
+    }
+  }
+}
