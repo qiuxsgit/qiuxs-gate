@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,9 +39,12 @@ func (s *Service) StartTraffic(url, prefix string) {
 	w := &trafficWorker{store: s.store}
 	s.Engine.worker = w
 	opts, err := redis.ParseURL(url)
-	if err != nil || strings.TrimSpace(prefix) == "" {
+	// go-redis parses pool limits as int but panics on int32 overflow in NewClient.
+	if err != nil || strings.TrimSpace(prefix) == "" ||
+		opts.MaxActiveConns < 0 || opts.MaxActiveConns > math.MaxInt32 ||
+		opts.MaxIdleConns < 0 || opts.MaxIdleConns > math.MaxInt32 {
 		w.pushFailed.Store(true)
-		slog.Warn("访问统计 Redis 地址或部署前缀无效")
+		slog.Warn("访问统计 Redis 配置或部署前缀无效")
 		return
 	}
 	opts.ContextTimeoutEnabled = true

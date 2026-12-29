@@ -88,3 +88,16 @@ func TestTrafficWorker(t *testing.T) {
 		t.Fatal("client left open")
 	}
 }
+
+func TestTrafficWorkerInvalidPoolLimits(t *testing.T) {
+	for _, query := range []string{"max_active_conns=2147483648", "max_idle_conns=2147483648", "max_active_conns=-1", "max_idle_conns=-1"} {
+		t.Run(query, func(t *testing.T) {
+			s := NewService(Store{})
+			s.StartTraffic("redis://localhost/0?"+query, "gatetest")
+			health := s.Engine.Report().Traffic
+			if !health.Enabled || !health.Failed || s.Engine.traffic != nil {
+				t.Fatal("invalid Redis pool limit did not disable collection")
+			}
+		})
+	}
+}
