@@ -316,13 +316,16 @@ export default function Tokens({
                         <label>
                           授权应用
                           <select
-                            value={ids[0] || ""}
+                            value={all ? "*" : ids[0] || ""}
                             required
-                            onChange={(e) =>
-                              setIds(e.target.value ? [e.target.value] : [])
-                            }
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              setAll(id === "*");
+                              setIds(id && id !== "*" ? [id] : []);
+                            }}
                           >
-                            <option value="">请选择一个应用</option>
+                            <option value="">请选择授权范围</option>
+                            <option value="*">全部应用（含新增）</option>
                             {opts}
                           </select>
                         </label>

@@ -64,7 +64,7 @@ upstream qiuxs_gate {
 
 后台签发的完整令牌只显示一次，通过请求头 `Authorization: Bearer <token>` 传递。吊销后拒绝后续调用。两类令牌不能互换。
 
-部署令牌仅授权单个应用。以管理端的 `/api/apps/mall/upstreams/web1` 为实例路径，每次只处理一个实例。
+新增部署令牌时，可在“授权应用”中选择单个应用或“全部应用（含新增）”。后者自动覆盖以后创建的应用。已有单应用令牌的权限不变。两种范围都只允许查询、摘除和恢复实例。以管理端的 `/api/apps/mall/upstreams/web1` 为实例路径，每次只处理一个实例。
 
 1. POST 实例路径加 `/drain`，保存响应中的 `drainVersion`。
 2. GET 实例路径，核对本次版本、`allApplied` 和 `statsComplete`。任一节点未确认、数据缺失或超时均应暂停。检查 `counts.HTTP`、`counts.WS` 和 `counts.SSE`，脚本决定何时停机。网关不强制断流。

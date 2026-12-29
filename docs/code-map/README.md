@@ -15,7 +15,7 @@
 | MySQL | [internal/gate/schema.sql](../../internal/gate/schema.sql) | gate_config、gate_nodes、gate_tokens、gate_admin、gate_sessions | 版本化应用配置、节点报告、令牌、管理员与登录会话 |
 | 管理端 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/login、/api/logout、/api/state、/api/apps、/api/nodes/{id}、/api/tokens | 管理员请求和错误处理 |
 | 部署 | [internal/gate/handler.go](../../internal/gate/handler.go) | /api/apps/{code}/upstreams/{key}、/drain、/online | 实例统计和部署操作 |
-| 鉴权 | [internal/gate/auth.go](../../internal/gate/auth.go) | Bootstrap、admin、issue、authorize | 登录与令牌校验 |
+| 鉴权 | [internal/gate/auth.go](../../internal/gate/auth.go) | Bootstrap、admin、issue、authorize | 登录、令牌校验和签发范围（部署令牌可选单个或全部应用） |
 | Agent | [internal/gate/mcp.go](../../internal/gate/mcp.go) | /mcp | list_applications、get_application、query_instances、save_application |
 | 管理页面 | [web/src/App.tsx](../../web/src/App.tsx) | App | 登录、导航、节点页面及状态刷新 |
 | 应用页面 | [web/src/Applications.tsx](../../web/src/Applications.tsx) | Applications、Edit | 创建、路由、白名单、实例和调度 |

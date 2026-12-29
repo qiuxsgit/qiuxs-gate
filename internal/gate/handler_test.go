@@ -49,8 +49,9 @@ func TestManagement(t *testing.T) {
 	w := do("POST", "/api/login", map[string]string{"Password": "unit-test-password"}, "", 200)
 	cookie = w.Result().Cookies()[0]
 	do("GET", "/api/state", nil, "", 200)
-	issue := func(kind string) Issued {
-		w := do("POST", "/api/tokens", Token{Name: "ci", Grant: Grant{Kind: kind, Apps: []string{app.ID}}}, "", 200)
+	issue := func(g Grant) Issued {
+		t.Helper()
+		w := do("POST", "/api/tokens", Token{Name: "ci", Grant: g}, "", 200)
 		var out Issued
 		if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Secret == "" {
 			t.Fatal("bad secret")
@@ -60,8 +61,19 @@ func TestManagement(t *testing.T) {
 		}
 		return out
 	}
-	dep, agent := issue("deploy"), issue("mcp")
+	dep := issue(Grant{Kind: "deploy", Apps: []string{app.ID}})
+	agent := issue(Grant{Kind: "mcp", Apps: []string{app.ID}})
+	global := issue(Grant{Kind: "deploy", All: true})
+	for _, g := range []Grant{
+		{Kind: "deploy"},
+		{Kind: "deploy", All: true, Apps: []string{app.ID}},
+		{Kind: "deploy", Apps: []string{app.ID, app.ID}},
+	} {
+		do("POST", "/api/tokens", Token{Name: "ci", Grant: g}, "", 409)
+	}
 	path := "/api/apps/mall/upstreams/web1"
+	do("GET", path, nil, global.Secret, 200)
+	do("POST", "/mcp", nil, global.Secret, 401)
 	do("POST", path+"/drain", nil, agent.Secret, 401)
 	do("POST", path+"/drain", nil, dep.Secret, 200)
 	do("POST", "/mcp", nil, dep.Secret, 401)
@@ -93,10 +105,7 @@ func TestManagement(t *testing.T) {
 	}
 	do("GET", path, nil, dep.Secret, 200)
 
-	all, err := a.issue(ctx, Token{Name: "all", Grant: Grant{Kind: "mcp", All: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	all := issue(Grant{Kind: "mcp", All: true})
 	adminSession, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerClient(all.Secret)}, DisableStandaloneSSE: true, MaxRetries: -1}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +120,18 @@ func TestManagement(t *testing.T) {
 	next.Upstreams[1].URL = "http://photo2"
 	invoke("save_application", next, false)
 	invoke("get_application", map[string]string{"code": "photo"}, false)
+	photo := "/api/apps/photo/upstreams/web1"
+	do("GET", photo, nil, dep.Secret, 404)
+	do("POST", photo+"/drain", nil, dep.Secret, 403)
+	do("GET", photo, nil, global.Secret, 200)
+	w = do("POST", photo+"/drain", nil, global.Secret, 200)
+	var drain struct{ DrainVersion int64 }
+	if err := json.Unmarshal(w.Body.Bytes(), &drain); err != nil {
+		t.Fatal(err)
+	}
+	do("POST", photo+"/online", drain, global.Secret, 200)
+	do("DELETE", "/api/tokens/"+global.ID, nil, "", 200)
+	do("GET", photo, nil, global.Secret, 401)
 	next.Code = "gallery"
 	next.Routes[0].Path = "/photo/deep"
 	next.Upstreams = nil

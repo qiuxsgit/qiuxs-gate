@@ -86,7 +86,9 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) issue(ctx context.Context, t Token) (Issued, error) {
-	if strings.TrimSpace(t.Name) == "" || len(t.Name) > 100 || t.Kind != "deploy" && t.Kind != "mcp" || t.Kind == "deploy" && (t.All || len(t.Apps) != 1) || t.All != (len(t.Apps) == 0) {
+	if strings.TrimSpace(t.Name) == "" || len(t.Name) > 100 ||
+		t.Kind != "deploy" && t.Kind != "mcp" ||
+		t.All != (len(t.Apps) == 0) || t.Kind == "deploy" && len(t.Apps) > 1 {
 		return Issued{}, errors.New("请检查令牌名称和授权范围")
 	}
 	state, err := s.Snapshot(ctx)
