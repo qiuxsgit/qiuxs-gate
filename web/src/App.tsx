@@ -10,15 +10,18 @@ import {
 import { api, type State } from "./lib/api";
 import Applications from "./Applications";
 import Tokens from "./Tokens";
+import Traffic from "./Traffic";
 
 const menu = [
   ["/apps", "应用管理"],
+  ["/traffic", "访问统计"],
   ["/nodes", "网关节点"],
   ["/tokens/deploy", "部署令牌"],
   ["/tokens/mcp", "MCP 令牌"],
 ];
 const paths = [
   "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  "M3 3v18h18M8 17v-6M13 17V4M18 17V8",
   "M3 4h18v6H3zM3 14h18v6H3zM7 7h2M7 17h2",
   "M14 14a6 6 0 1 0-4-4L3 17v4h4v-3h3v-3zM16 7h.1",
   "M12 3v4M10 3h4M4 7h16v13H4zM2 12v4M22 12v4M9 12v1M15 12v1M10 17h4",
@@ -162,6 +165,7 @@ export default function App() {
               path="/apps/:id?/:tab?"
               element={<Applications state={state} refresh={refresh} />}
             />
+            <Route path="/traffic" element={<Traffic />} />
             <Route
               path="/nodes"
               element={<Nodes state={state} refresh={refresh} />}

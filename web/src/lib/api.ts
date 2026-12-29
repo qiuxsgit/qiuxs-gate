@@ -80,3 +80,25 @@ export async function api<T>(
   if (!res.ok) throw new Error((await res.text()).trim() || "服务不可用");
   return res.json();
 }
+
+export interface TrafficResult {
+  Total: string;
+  ParentTotal: string;
+  Overflow: string;
+  Trend: { Hour: number; Count: string }[];
+  Rows: {
+    ID: string;
+    Name: string;
+    Kind: "app" | "rule" | "other" | "path";
+    Count: string;
+  }[];
+  AppCode: string;
+  RuleName: string;
+  Matched: number;
+  WrittenAt: number | null;
+  Health: "ok" | "disabled" | "incomplete";
+  HasRules: boolean;
+}
+export function getTraffic(params: URLSearchParams): Promise<TrafficResult> {
+  return api<TrafficResult>("traffic?" + params);
+}
