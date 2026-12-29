@@ -195,7 +195,7 @@ export default function Tokens({
                 if (!busy && !secret) void submit();
               }}
             >
-              <div className="fields">
+              <fieldset className="fields" disabled={busy}>
                 {revoke ? (
                   <>
                     <div className="summary">
@@ -334,7 +334,7 @@ export default function Tokens({
                     <small>令牌只在签发后完整显示一次。</small>
                   </>
                 )}
-              </div>
+              </fieldset>
               <footer>
                 {error && <span className="error">{error}</span>}
                 <button type="button" disabled={busy} onClick={close}>

@@ -4,6 +4,7 @@ import {
   screen,
   fireEvent,
   cleanup,
+  act,
   within,
 } from "@testing-library/react";
 import App from "./App";
@@ -71,4 +72,37 @@ test("关闭签发结果不再显示令牌", async () => {
   expect(await screen.findByDisplayValue("token-only-once")).toBeTruthy();
   fireEvent.click(screen.getByText("完成"));
   expect(screen.queryByDisplayValue("token-only-once")).toBeNull();
+});
+
+test("签发期间授权范围保持不变", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByText("MCP 令牌"));
+  fireEvent.click(await screen.findByText("签发 MCP 令牌"));
+  fireEvent.change(screen.getByLabelText("令牌名称"), {
+    target: { value: "ops" },
+  });
+  fireEvent.click(screen.getByLabelText("全部应用"));
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(() => {}));
+  fireEvent.click(screen.getByText("确认签发"));
+  expect(screen.getByLabelText("指定应用").matches(":disabled")).toBe(true);
+});
+test("慢保存不能切走用户新选中的应用", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByText("路由配置"));
+  fireEvent.change(screen.getByLabelText("路径前缀"), {
+    target: { value: "/updated" },
+  });
+  let finish!: (r: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  fireEvent.click(screen.getByText("保存配置"));
+  fireEvent.click(screen.getByText("orders应用"));
+  await act(async () =>
+    finish(Response.json({ ID: "wallpaper", Revision: 3 })),
+  );
+  expect(screen.queryByDisplayValue("/orders")).toBeTruthy();
 });

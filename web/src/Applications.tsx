@@ -122,7 +122,7 @@ export default function Applications({ state, refresh }: Props) {
             app={active}
             state={state}
             tab={tab}
-            saved={saved}
+            saved={refresh}
             refresh={refresh}
           />
         </section>
@@ -139,9 +139,6 @@ export default function Applications({ state, refresh }: Props) {
           <div className="modal wide" role="dialog" aria-label="新增应用">
             <header>
               <h1>新增应用</h1>
-              <button aria-label="关闭" onClick={() => setCreate(false)}>
-                ×
-              </button>
             </header>
             <Edit
               app={blank()}
@@ -331,7 +328,7 @@ function Edit({
         });
       }}
     >
-      <div className="fields">
+      <fieldset className="fields" disabled={busy}>
         {(creating || tab === 3) && (
           <section>
             <div className="line">
@@ -523,13 +520,13 @@ function Edit({
             </small>
           </section>
         )}
-      </div>
+      </fieldset>
       <footer>
         {error && <span className="error">{error}</span>}
         {stale && <span className="error">配置已更新，请放弃更改后重试</span>}
         <small>{note}</small>
         {cancel ? (
-          <button type="button" onClick={cancel}>
+          <button disabled={busy} type="button" onClick={cancel}>
             取消
           </button>
         ) : (

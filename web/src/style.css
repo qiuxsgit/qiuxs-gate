@@ -701,3 +701,9 @@ textarea {
     gap: 5px;
   }
 }
+
+fieldset.fields {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
