@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Token struct {
@@ -27,8 +28,8 @@ func (s *Service) Bootstrap(ctx context.Context, password string) error {
 	if n > 0 {
 		return nil
 	}
-	if len(password) < 12 {
-		return errors.New("首次启动请提供至少 12 字节的 GATE_ADMIN_PASSWORD")
+	if utf8.RuneCountInString(password) < 9 || len(password) > 72 {
+		return errors.New("首次启动的 GATE_ADMIN_PASSWORD 至少需要 9 个字符，且不超过 72 字节")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {

@@ -31,7 +31,7 @@ func testCluster(t *testing.T) (*Service, *Service) {
 	if err := s.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"DELETE FROM gate_nodes", "DELETE FROM gate_tokens", "DELETE FROM gate_config"} {
+	for _, q := range []string{"DELETE FROM gate_admin", "DELETE FROM gate_sessions", "DELETE FROM gate_nodes", "DELETE FROM gate_tokens", "DELETE FROM gate_config"} {
 		if _, err = db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}

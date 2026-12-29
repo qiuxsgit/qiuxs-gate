@@ -117,3 +117,22 @@ func TestManagement(t *testing.T) {
 	next.Enabled = false
 	invoke("save_application", next, true)
 }
+
+func TestBootstrapLength(t *testing.T) {
+	s, _ := testCluster(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		password string
+		valid    bool
+	}{
+		{"12345678", false}, {"123456789", true}, {strings.Repeat("秋", 8), false}, {strings.Repeat("渡", 9), true},
+		{strings.Repeat("a", 72), true}, {strings.Repeat("a", 73), false},
+	} {
+		if _, err := s.store.ExecContext(ctx, "DELETE FROM gate_admin"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Bootstrap(ctx, tc.password); (err == nil) != tc.valid {
+			t.Errorf("characters=%d bytes=%d expected accepted=%t", len([]rune(tc.password)), len(tc.password), tc.valid)
+		}
+	}
+}
