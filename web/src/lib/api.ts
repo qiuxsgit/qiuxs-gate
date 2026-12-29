@@ -13,6 +13,13 @@ export interface Upstream {
   Drain: number;
   Op: number;
 }
+export interface TrafficRule {
+  ID: string;
+  Name: string;
+  Mode: "exact" | "prefix";
+  Path: string;
+  Enabled: boolean;
+}
 export interface Application {
   ID: string;
   Name: string;
@@ -21,6 +28,7 @@ export interface Application {
   Revision: number;
   Allowed: string[];
   Routes: Route[];
+  TrafficRules?: TrafficRule[];
   Upstreams: Upstream[];
   Failures: number;
   Cooldown: number;

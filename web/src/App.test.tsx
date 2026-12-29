@@ -182,3 +182,81 @@ test("慢保存不能切走用户新选中的应用", async () => {
   );
   expect(screen.queryByDisplayValue("/orders")).toBeTruthy();
 });
+
+test("访问监控保留规则 ID 并允许清空", async () => {
+  history.replaceState(null, "", "/apps/orders/traffic");
+  const rule = {
+    ID: "r1",
+    Name: "账户",
+    Mode: "exact",
+    Path: "/me",
+    Enabled: true,
+  };
+  const app = { ID: "orders", Name: "订单", Revision: 2, TrafficRules: [rule] };
+  const requests: (typeof app)[] = [];
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (url === "/api/state")
+      return Response.json({ Apps: [app], Version: 2, Status: {}, Nodes: [] });
+    expect(url).toBe("/api/apps");
+    expect(init?.method).toBe("POST");
+    requests.push(JSON.parse(String(init?.body)));
+    if (requests.length === 1) return new Response("配置冲突", { status: 409 });
+    Object.assign(app, requests[1], { Revision: 3 });
+    return Response.json(app);
+  });
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("规则名称"), {
+    target: { value: "用户" },
+  });
+  fireEvent.click(screen.getByLabelText("启用"));
+  fireEvent.click(screen.getByText("添加监控规则"));
+  fireEvent.change(screen.getAllByLabelText("规则名称")[1], {
+    target: { value: "商品" },
+  });
+  fireEvent.change(screen.getAllByRole("combobox")[1], {
+    target: { value: "prefix" },
+  });
+  fireEvent.change(screen.getAllByLabelText("上游路径")[1], {
+    target: { value: "/products" },
+  });
+  fireEvent.click(screen.getByText("保存配置"));
+  await screen.findByText("配置冲突");
+  expect(screen.getByDisplayValue("用户")).toBeTruthy();
+  const [renamed] = requests;
+  expect(renamed.TrafficRules[0]).toEqual({
+    ...rule,
+    Name: "用户",
+    Enabled: false,
+  });
+  expect(renamed.TrafficRules[1]).toMatchObject({
+    Name: "商品",
+    Mode: "prefix",
+    Path: "/products",
+    Enabled: true,
+  });
+  fireEvent.click(screen.getAllByText("移除")[1]);
+  fireEvent.click(screen.getByText("移除"));
+  fireEvent.click(screen.getByText("保存配置"));
+  await screen.findByText("已保存 · v3");
+  expect(requests[1].TrafficRules).toEqual([]);
+});
+
+test("访问监控支持在新增应用时配置规则", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增应用" }));
+  const modal = within(screen.getByRole("dialog"));
+  fireEvent.click(modal.getByText("添加监控规则"));
+  expect(modal.getByLabelText("规则名称")).toBeTruthy();
+  expect(modal.getByDisplayValue("精确匹配")).toBeTruthy();
+  expect(modal.getByLabelText("上游路径")).toBeTruthy();
+});
+
+test("访问监控不改变基本信息页签和旧应用的配置入口", async () => {
+  history.replaceState(null, "", "/apps/wallpaper/info");
+  render(<App />);
+  expect(await screen.findByLabelText("应用名称")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "访问监控" }));
+  await screen.findByText("添加监控规则");
+  expect(location.pathname).toBe("/apps/wallpaper/traffic");
+  expect(screen.queryByLabelText("规则名称")).toBeNull();
+});

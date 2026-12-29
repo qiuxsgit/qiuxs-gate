@@ -6,12 +6,14 @@ import {
   type State,
   type Upstream,
   type Route,
+  type TrafficRule,
 } from "./lib/api";
 const tabs = [
   ["upstreams", "上游实例"],
   ["routes", "路由配置"],
   ["allowlist", "路径白名单"],
   ["info", "基本信息"],
+  ["traffic", "访问监控"],
 ];
 const rule = (): Route => ({
   Domain: "",
@@ -191,7 +193,8 @@ function Edit({
   const a = draft || app,
     creating = tab === -1,
     ups = a.Upstreams || [],
-    routes = a.Routes || [];
+    routes = a.Routes || [],
+    traffic = a.TrafficRules || [];
   function patch(v: Partial<Application>) {
     setDraft({ ...a, ...v });
     setNote("");
@@ -201,6 +204,11 @@ function Edit({
   }
   function editRoute(i: number, p: Partial<Route>) {
     patch({ Routes: routes.map((r, j) => (i === j ? { ...r, ...p } : r)) });
+  }
+  function editTraffic(i: number, p: Partial<TrafficRule>) {
+    patch({
+      TrafficRules: traffic.map((r, j) => (i === j ? { ...r, ...p } : r)),
+    });
   }
   const stale = !!draft && app.Revision !== draft.Revision;
   async function run(task: () => Promise<void>) {
@@ -533,6 +541,94 @@ function Edit({
             </label>
             <small>
               按转发后的上游路径校验，逗号分隔。留空拒绝全部，填写 / 开放全部。
+            </small>
+          </section>
+        )}
+        {(creating || tab === 4) && (
+          <section>
+            <div className="line">
+              <h3>访问监控</h3>
+              <button
+                className="link"
+                type="button"
+                onClick={() =>
+                  patch({
+                    TrafficRules: [
+                      ...traffic,
+                      {
+                        ID: "",
+                        Name: "",
+                        Mode: "exact",
+                        Path: "",
+                        Enabled: true,
+                      },
+                    ],
+                  })
+                }
+              >
+                添加监控规则
+              </button>
+            </div>
+            <small>
+              按上游路径匹配，忽略查询参数。若路由移除前缀，请填写移除后的路径。
+            </small>
+            {traffic.map((r, i) => (
+              <div className="trafficRule" key={r.ID || i}>
+                <label>
+                  规则名称
+                  <input
+                    required
+                    placeholder="如 用户信息"
+                    value={r.Name}
+                    onChange={(e) => editTraffic(i, { Name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  匹配方式
+                  <select
+                    value={r.Mode}
+                    onChange={(e) =>
+                      editTraffic(i, {
+                        Mode: e.target.value as TrafficRule["Mode"],
+                      })
+                    }
+                  >
+                    <option value="exact">精确匹配</option>
+                    <option value="prefix">前缀匹配</option>
+                  </select>
+                </label>
+                <label className="trafficPath">
+                  上游路径
+                  <input
+                    required
+                    placeholder="/api/user/info"
+                    value={r.Path}
+                    onChange={(e) => editTraffic(i, { Path: e.target.value })}
+                  />
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={r.Enabled}
+                    onChange={(e) =>
+                      editTraffic(i, { Enabled: e.target.checked })
+                    }
+                  />
+                  启用
+                </label>
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() =>
+                    patch({ TrafficRules: traffic.filter((_, j) => j !== i) })
+                  }
+                >
+                  移除
+                </button>
+              </div>
+            ))}
+            <small>
+              请避开含敏感信息的路径。未命中的访问计入「其他」，超限的明细计入对应规则的「未展开」。
             </small>
           </section>
         )}

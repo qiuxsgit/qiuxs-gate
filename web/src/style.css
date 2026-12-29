@@ -386,6 +386,7 @@ i {
   margin-left: 6px;
 }
 .pair,
+.trafficRule,
 .route,
 .upFields,
 .choices {
@@ -393,6 +394,9 @@ i {
   grid-template-columns: 1fr 1fr;
   gap: 9px;
   align-items: end;
+}
+.trafficRule {
+  grid-template-columns: 1fr auto 1.6fr auto auto;
 }
 .route {
   grid-template-columns: 1.5fr 1fr 1fr 1fr auto auto auto;
@@ -588,6 +592,7 @@ textarea {
   .route {
     grid-template-columns: 1fr 1fr 1fr 1fr;
   }
+  .trafficRule + .trafficRule,
   .route + .route {
     border-top: 1px dashed var(--border);
     padding-top: 7px;
@@ -654,6 +659,12 @@ textarea {
   .upFields {
     grid-template-columns: 1fr 2fr auto;
     gap: 5px;
+  }
+  .trafficRule {
+    grid-template-columns: 1fr auto;
+  }
+  .trafficPath {
+    grid-column: 1 / -1;
   }
   .route {
     grid-template-columns: 1fr 1fr;
