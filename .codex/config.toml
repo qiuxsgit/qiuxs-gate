@@ -1,0 +1,3 @@
+[mcp_servers.aec-qiuxs-gate]
+url = "https://aec.qiuxs.cn/mcp"
+bearer_token_env_var = "QIUXS_GATE_AEC_MCP_TOKEN"

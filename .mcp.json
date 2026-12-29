@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "aec-qiuxs-gate": {
+      "type": "http",
+      "url": "https://aec.qiuxs.cn/mcp",
+      "headers": {
+        "Authorization": "Bearer ${QIUXS_GATE_AEC_MCP_TOKEN}"
+      }
+    }
+  }
+}
